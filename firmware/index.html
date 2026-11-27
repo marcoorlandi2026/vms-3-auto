@@ -274,6 +274,13 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
     'thp.acc_group': ['Accelerometro, insieme agli altri', 'Accelerometer, together with the others', '가속도계, 다른 센서와 함께'],
     'thp.air_group': ['Microfono aria, insieme agli altri', 'Air microphone, together with the others', '공기 마이크, 다른 센서와 함께'],
     'thp.vib_group': ['Microfono vibrazione, insieme agli altri', 'Vibration microphone, together with the others', '진동 마이크, 다른 센서와 함께'],
+    'thg.v65w': ['Finestre V6.5 (solo 6.5p)', 'V6.5 windows (6.5p only)', 'V6.5 윈도우 (6.5p 전용)'],
+    'thp.bridge_s': ['Unisci pause brevi (s)', 'Bridge short pauses (s)', '짧은 멈춤 연결 (초)'],
+    'thp.merge_s': ['Unisci finestre vicine (s)', 'Merge nearby windows (s)', '가까운 윈도우 병합 (초)'],
+    'thp.padding_s': ['Margine delle finestre (s)', 'Window padding (s)', '윈도우 여백 (초)'],
+    'thp.min_active_s': ['Durata attiva minima (s)', 'Minimum active duration (s)', '최소 활성 시간 (초)'],
+    'thp.none_percentile': ['Percentile del fondo NONE', 'NONE background percentile', 'NONE 배경 백분위수'],
+    'thp.none_min_modalities': ['Sensori sopra il fondo insieme (1-3)', 'Sensors above background together (1-3)', '동시에 배경을 넘는 센서 수 (1-3)'],
     'forget.ask': ['Scollegare la scheda {0} da questo riquadro?', 'Disconnect board {0} from this panel?', '이 패널에서 보드 {0}의 연결을 해제할까요?'],
     'set.title': ['Impostazioni', 'Settings', '설정'],
     'set.back': ['← Indietro', '← Back', '← 뒤로'],
@@ -783,7 +790,11 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
   var PAR_MS = 5000, thIdx = 0, thText = '';
   var TH_GROUPS = [['thg.det', ['acc_on', 'vib_on', 'air_on', 'sep']], ['thg.gate', ['g_contact', 'g_impact', 'g_person', 'g_scratch', 'tau_scratch']],
     ['thg.prob', ['p_contact', 'p_impact', 'p_person', 'p_scratch']], ['thg.v5', ['p_multicontact', 'p_multiimpact', 'p_suspicious']],
-    ['thg.v65', ['event_threshold', 'accept_probability', 'minimum_margin', 'acc_single', 'air_single', 'vib_single', 'acc_group', 'air_group', 'vib_group', 'none_multiplier']]];
+    ['thg.v65', ['event_threshold', 'accept_probability', 'minimum_margin', 'acc_single', 'air_single', 'vib_single', 'acc_group', 'air_group', 'vib_group', 'none_multiplier']],
+    ['thg.v65w', ['bridge_s', 'merge_s', 'padding_s', 'min_active_s', 'none_percentile', 'none_min_modalities']]];
+  // valori ammessi (la scheda prende il piu' vicino) e parametri che la scheda porta al passo (bin da 0,1 s, interi)
+  var TH_CHOICES = { none_percentile: [95, 97.5, 99, 99.5, 99.9] };
+  var TH_SNAP = ['bridge_s', 'merge_s', 'padding_s', 'min_active_s', 'none_min_modalities'];
   var TH_HIDE = ['mode'];
   function sendLine(s, str) {
     var d = enc.encode(str), p = Promise.resolve();
@@ -872,13 +883,23 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
       ts.textContent = p.name + '  ·  ' + num(p.min) + '–' + num(p.max) + (parChanged(p) ? '  ·  ' + T('th.was', [num(p.cur)]) : '');
       thCount();
     }
+    var choices = TH_CHOICES[p.name], snap = TH_SNAP.indexOf(p.name) >= 0;
     function set(v, fromInput) {
       if (isNaN(v)) v = p.cur;
-      p.val = Math.min(p.max, Math.max(p.min, +v.toFixed(4)));
+      v = Math.min(p.max, Math.max(p.min, v));
+      if (choices) v = choices.reduce(function (b, c) { return Math.abs(c - v) < Math.abs(b - v) ? c : b; }, choices[0]);
+      else if (snap) v = Math.round(v / p.step) * p.step;
+      p.val = +v.toFixed(4);
       if (!fromInput || p.val !== v) inp.value = num(p.val);
       mark();
     }
-    function nudge(dir) { set(Math.round((p.val + dir * p.step) / p.step) * p.step, false); }
+    function nudge(dir) {
+      if (choices) {
+        var i = choices.indexOf(p.val);
+        if (i < 0) i = choices.indexOf(choices.reduce(function (b, c) { return Math.abs(c - p.val) < Math.abs(b - p.val) ? c : b; }, choices[0]));
+        set(choices[Math.max(0, Math.min(choices.length - 1, i + dir))], false);
+      } else set(Math.round((p.val + dir * p.step) / p.step) * p.step, false);
+    }
     minus.addEventListener('click', function () { nudge(-1); });
     plus.addEventListener('click', function () { nudge(1); });
     inp.addEventListener('change', function () { set(parseFloat(String(inp.value).replace(',', '.')), false); });
