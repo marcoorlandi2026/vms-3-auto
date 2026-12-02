@@ -4,7 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0a1220">
-<title>VMS · 5.4-rc1d e 5.6-bmw-sp</title>
+<title>VMS · 5.4-rc1d, 5.6-bmw-sp e 6.6-rc1</title>
+<!-- 02/12/2026 (piu' tardi): TRE riquadri 5.4-rc1d / 5.6-bmw-sp / 6.6-rc1 (V6.6 di Davide, rilasci\VmsRF66_6.6-rc1_2026-12-02);
+     il terzo divide IMPACT in NO DAMAGE / DAMAGE con l'etichetta della riga EVT della scheda. Generata con crea_3_riquadri.py. -->
 <!-- VMS «5.4-rc1d e 5.6-bmw-sp» (02/12/2026): confronto dei due firmware scritti il 02/12 mattina (5.4-rc1d = 5.4-rc1c + 10
      CONTACT del 01/12; 5.6-bmw-sp = V5 dell'11/11), un riquadro per scheda, eventi senza unioni. In piu', nella pagina
      Soglie, i «Set salvati»: valori dei parametri con una breve descrizione, salvati in questo browser, da richiamare,
@@ -138,7 +140,7 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
 </head>
 <body>
 <div class="top">
-  <h1 id="title">VMS · 5.4-rc1d e 5.6-bmw-sp</h1>
+  <h1 id="title">VMS · 5.4-rc1d, 5.6-bmw-sp e 6.6-rc1</h1>
   <select id="lang" aria-label="Lingua"></select>
   <button id="reset">Azzera</button>
   <button id="gear" class="gear" aria-label="Impostazioni">⚙</button>
@@ -203,7 +205,8 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
   var CAL_MAX_MS = 30000, CAL_BLIND_MS = 12000;   // attesa massima di CAL:END; durata a tempo senza canale testo
   var STORE = 'vms_confronto_54d_56';   // impostazioni separate dalle altre pagine (v2: riquadri con i nomi delle versioni)
   var LABEL_WAIT_MS = 2500, LABEL_KEEP_MS = 4000, LABEL_DP = 0.0101;   // 6.5: attesa della riga EVT, tolleranza su p
-  var DMG_SLOT = -1;   // il terzo riquadro (6.5) divide IMPACT in NO DAMAGE / DAMAGE
+  var DMG_SLOT = 2;   // 02/12: il terzo riquadro (6.6-rc1) divide IMPACT in NO DAMAGE / DAMAGE come la 6.5
+  var DMG_SLOT_NOTE = 0;   // il terzo riquadro (6.5) divide IMPACT in NO DAMAGE / DAMAGE
 
   // stesse classi e colori dei riquadri del VMS Tuner e dell'app Android;
   // le ultime due solo nel riquadro 6.5 (stesso evento IMPACT, etichetta dalla RF del danno)
@@ -223,21 +226,21 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
   // n. 7, 5.4-rc1 sulla n. 6, 6.5ll-rc1 sulla n. 5); la scheda deve avere una versione che comincia cosi' (EXPECT per i nomi
   // brevi usati prima)
   var CAR_COLORS = { '5.2': ['#1C7ED6', '#FFFFFF'], '5.3': ['#7C3AED', '#FFFFFF'], '6.5': ['#F5C400', '#111111'],
-    '5.6-bmw-sp': ['#7C3AED', '#FFFFFF'], '5.4-rc1': ['#0CA678', '#FFFFFF'], '5.4-rc1c': ['#0CA678', '#FFFFFF'], '5.4-rc1d': ['#0CA678', '#FFFFFF'], '6.5ll-rc1': ['#F5C400', '#111111'],
+    '5.6-bmw-sp': ['#7C3AED', '#FFFFFF'], '5.4-rc1': ['#0CA678', '#FFFFFF'], '5.4-rc1c': ['#0CA678', '#FFFFFF'], '5.4-rc1d': ['#0CA678', '#FFFFFF'], '6.6-rc1': ['#F5C400', '#111111'], '6.5ll-rc1': ['#F5C400', '#111111'],
     '5.3 sniffer': ['#0CA678', '#FFFFFF'], '6.5a': ['#F5C400', '#111111'], '6.5b': ['#D6336C', '#FFFFFF'] };
   var EXPECT = { '5.3 sniffer': '5.4' };   // la 5.3 con lo sniffer di Davide e' il firmware 5.4-rc1 (VmsRF54)
   var SPARE = [['#E63946', '#FFFFFF'], ['#2DC653', '#06210F'], ['#00C2E0', '#04222A'], ['#F77F00', '#1D0F00']];
-  var DEFAULT_CARS = ['5.4-rc1d', '5.6-bmw-sp'];
+  var DEFAULT_CARS = ['5.4-rc1d', '5.6-bmw-sp', '6.6-rc1'];
 
   // ------------------------------------------------------------------ lingue
   var LANGS = [['it', 'Italiano'], ['en', 'English'], ['ko', '한국어']];
   var D = {
-    title: ['VMS · 5.4-rc1d e 5.6-bmw-sp', 'VMS · 5.4-rc1d and 5.6-bmw-sp', 'VMS · 5.4-rc1d 및 5.6-bmw-sp'],
+    title: ['VMS · 5.4-rc1d, 5.6-bmw-sp e 6.6-rc1', 'VMS · 5.4-rc1d, 5.6-bmw-sp and 6.6-rc1', 'VMS · 5.4-rc1d, 5.6-bmw-sp 및 6.6-rc1'],
     reset: ['Azzera', 'Reset', '초기화'],
     'st.nodmg': ['collegata, ma senza canale testo: DAMAGE / NO DAMAGE non arrivano', 'connected, but no text channel: DAMAGE / NO DAMAGE cannot arrive', '연결됨, 텍스트 채널 없음: DAMAGE / NO DAMAGE를 받을 수 없습니다'],
     'imp.unk': ['IMPACT\n?', 'IMPACT\n?', 'IMPACT\n?'],
     lang: ['Lingua', 'Language', '언어'],
-    'reset.ask': ['Azzerare i contatori dei due riquadri?', 'Reset the counters of both panels?', '두 패널의 카운터를 초기화할까요?'],
+    'reset.ask': ['Azzerare i contatori dei tre riquadri?', 'Reset the counters of all three panels?', '세 패널의 카운터를 초기화할까요?'],
     'st.unknown': ['classi non previste: {0}', 'unexpected classes: {0}', '예상하지 못한 클래스: {0}'],
     'board.none': ['nessuna scheda', 'no board', '보드 없음'],
     'st.choose': ['tocca qui per scegliere la scheda', 'tap here to choose the board', '여기를 눌러 보드를 선택하세요'],
@@ -327,9 +330,9 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
     'log.clear': ['Svuota elenco', 'Clear list', '목록 비우기'],
     'log.clear_ask': ['Svuotare l\'elenco degli eventi ricevuti?', 'Clear the list of received events?', '수신된 이벤트 목록을 비울까요?'],
     'log.empty': ['Nessun evento da scaricare', 'No events to download', '다운로드할 이벤트가 없습니다'],
-    'log.note': ['Ogni evento dei due riquadri, con ora, firmware e probabilità, dall\'apertura della pagina (anche quelli in muto, segnati).',
-      'Every event of both panels, with time, firmware and probability, since the page was opened (muted ones too, marked).',
-      '페이지를 연 이후 두 패널의 모든 이벤트 (시간, 펌웨어, 확률 포함, 음소거된 이벤트도 표시).'],
+    'log.note': ['Ogni evento dei tre riquadri, con ora, firmware e probabilità, dall\'apertura della pagina (anche quelli in muto, segnati). Per gli IMPACT della 6.6 anche l\'etichetta (IMPACT_DAMAGE / IMPACT_NO_DAMAGE) e il punteggio del danno.',
+      'Every event of the three panels, with time, firmware and probability, since the page was opened (muted ones too, marked). For the 6.6 IMPACTs also the label (IMPACT_DAMAGE / IMPACT_NO_DAMAGE) and the damage score.',
+      '페이지를 연 이후 세 패널의 모든 이벤트 (시간, 펌웨어, 확률 포함, 음소거된 이벤트도 표시). 6.6의 IMPACT는 라벨 (IMPACT_DAMAGE / IMPACT_NO_DAMAGE)과 손상 점수도 포함.'],
     'thg.v65': ['Soglie V6.5', 'V6.5 thresholds', 'V6.5 임계값'],
     'thp.event_threshold': ['Soglia evento (sniffer)', 'Event threshold (sniffer)', '이벤트 임계값 (스니퍼)'],
     'thp.accept_probability': ['Probabilità minima (altrimenti SUSPICIOUS)', 'Minimum probability (else SUSPICIOUS)', '최소 확률 (아니면 SUSPICIOUS)'],
@@ -368,9 +371,9 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
     nosecure: ['Il Bluetooth funziona solo se la pagina è aperta da un indirizzo https (o da localhost sul PC).',
       'Bluetooth only works when the page is opened from an https address (or from localhost on the PC).',
       '블루투스는 https 주소(또는 PC의 localhost)에서 페이지를 열 때만 작동합니다.'],
-    help: ['Due schede IC6A, una per riquadro, col nome della versione scritta sulla scheda: 5.4-rc1d = la 5.4-rc1c riaddestrata anche con i contatti in plastica del 01/12; 5.6-bmw-sp = la V5 della demo dell\'11/11.\nOgni evento va nel box della classe che manda la scheda, senza unioni né spostamenti: la 5.6-bmw-sp ha 7 box (CONTACT, IMPACT, PERSON, SCRATCH / MULTI CONTACT, MULTI IMPACT, SUSPICIOUS), la 5.4-rc1d 5 (i box MULTI compaiono solo se arriva un evento MULTI). Una classe non prevista viene scritta accanto allo stato della scheda. NONE non è mai un evento.\nSe la scheda di un riquadro ha un firmware diverso, il riquadro lo scrive in arancione.\nTocca il nome della scheda per sceglierla, tienilo premuto per scollegarla. Tocca il nome del riquadro per cambiarlo, tienilo premuto per ignorare gli eventi (muto). Tieni premuto un box per mandare una prova. «Silenzio» ricalibra il fondo della scheda.\nSET DI PARAMETRI (ingranaggio → Soglie delle schede): scegli il firmware, tocca «Leggi dalla scheda», cambia i valori, scrivi una breve descrizione e tocca «Salva set». «Richiama» rimette quei valori nell\'elenco (in giallo): poi «Invia alla scheda» li applica. I set restano in questo browser; «Esporta» e «Importa» li passano da un telefono all\'altro con un file.\nOgni scheda accetta al massimo 2 collegamenti Bluetooth.',
-      'Two IC6A boards, one per panel, named after the version written on the board: 5.4-rc1d = 5.4-rc1c retrained also with the plastic contacts of 01/12; 5.6-bmw-sp = the V5 of the 11/11 demo.\nEach event goes to the box of the class the board sends, with no merging or moving: 5.6-bmw-sp has 7 boxes (CONTACT, IMPACT, PERSON, SCRATCH / MULTI CONTACT, MULTI IMPACT, SUSPICIOUS), 5.4-rc1d has 5 (the MULTI boxes appear only if a MULTI event arrives). An unexpected class is written next to the board status. NONE is never an event.\nIf a panel\'s board runs a different firmware, the panel says so in orange.\nTap the board name to choose it, long-press it to disconnect. Tap the panel name to change it, hold it to ignore events (mute). Long-press a box to send a test. «Silence» recalibrates the board background.\nPARAMETER SETS (gear → Board thresholds): choose the firmware, tap “Read from board”, change the values, write a short description and tap “Save set”. “Recall” puts those values back in the list (yellow); then “Send to board” applies them. Sets stay in this browser; “Export” and “Import” move them between phones with a file.\nEach board accepts at most 2 Bluetooth connections.',
-      'IC6A 보드 2개, 패널마다 1개, 패널 이름은 보드에 기록된 버전: 5.4-rc1d = 12/01 플라스틱 접촉으로도 재학습한 5.4-rc1c, 5.6-bmw-sp = 11/11 데모의 V5.\n각 이벤트는 보드가 보낸 클래스의 박스로 들어가며 합치거나 옮기지 않습니다: 5.6-bmw-sp는 7개 박스, 5.4-rc1d는 5개 (MULTI 박스는 MULTI 이벤트가 올 때만 표시). 예상하지 못한 클래스는 보드 상태 옆에 표시됩니다. NONE은 이벤트가 아닙니다.\n패널의 보드 펌웨어가 다르면 주황색으로 표시됩니다.\n보드 이름을 눌러 선택하고, 길게 눌러 연결을 끊습니다. 패널 이름을 눌러 바꾸고, 길게 누르고 있으면 음소거. 박스를 길게 누르면 테스트를 보냅니다. «무음 보정»은 보드의 배경을 다시 측정합니다.\n파라미터 세트 (설정 → 보드 임계값): 펌웨어를 선택하고 «보드에서 읽기»를 누른 뒤 값을 바꾸고, 짧은 설명을 쓰고 «세트 저장»을 누르세요. «불러오기»는 그 값을 목록에 다시 넣고 (노란색), «보드로 보내기»로 적용합니다. 세트는 이 브라우저에 저장되며 «내보내기»와 «가져오기»로 파일을 통해 다른 휴대폰으로 옮길 수 있습니다.\n각 보드는 최대 2개의 블루투스 연결만 허용합니다.']
+    help: ['Tre schede IC6A, una per riquadro, col nome della versione scritta sulla scheda: 5.4-rc1d = la 5.4-rc1c riaddestrata anche con i contatti in plastica del 01/12; 5.6-bmw-sp = la V5 della demo dell\'11/11; 6.6-rc1 = la V6.6 di Davide (Ferrari e sportellate vicine NONE, finestra 1,5 s).\nOgni evento va nel box della classe che manda la scheda, senza unioni né spostamenti: la 5.6-bmw-sp ha 7 box (con MULTI CONTACT e MULTI IMPACT), la 5.4-rc1d 5, la 6.6-rc1 6: CONTACT, IMPACT NO DAMAGE, IMPACT DAMAGE / PERSON, SCRATCH, SUSPICIOUS (l\'etichetta del danno arriva dalla scheda con la riga EVT; se non arriva entro 2,5 s l\'evento va nel box «IMPACT ?»). Una classe non prevista viene scritta accanto allo stato della scheda. NONE non è mai un evento.\nSe la scheda di un riquadro ha un firmware diverso, il riquadro lo scrive in arancione.\nTocca il nome della scheda per sceglierla, tienilo premuto per scollegarla. Tocca il nome del riquadro per cambiarlo, tienilo premuto per ignorare gli eventi (muto). Tieni premuto un box per mandare una prova. «Silenzio» ricalibra il fondo della scheda.\nSET DI PARAMETRI (ingranaggio → Soglie delle schede): scegli il firmware, tocca «Leggi dalla scheda», cambia i valori, scrivi una breve descrizione e tocca «Salva set». «Richiama» rimette quei valori nell\'elenco (in giallo): poi «Invia alla scheda» li applica. I set sono per firmware e restano in questo browser; «Esporta» e «Importa» li passano da un telefono all\'altro con un file.\nOgni scheda accetta al massimo 2 collegamenti Bluetooth.',
+      'Three IC6A boards, one per panel, named after the version written on the board: 5.4-rc1d = 5.4-rc1c retrained also with the plastic contacts of 01/12; 5.6-bmw-sp = the V5 of the 11/11 demo; 6.6-rc1 = Davide\'s V6.6 (Ferrari and nearby door slams NONE, 1.5 s window).\nEach event goes to the box of the class the board sends, with no merging or moving: 5.6-bmw-sp has 7 boxes (with MULTI CONTACT and MULTI IMPACT), 5.4-rc1d 5, 6.6-rc1 6: CONTACT, IMPACT NO DAMAGE, IMPACT DAMAGE / PERSON, SCRATCH, SUSPICIOUS (the damage label comes from the board in the EVT line; if it does not arrive within 2.5 s the event goes to the «IMPACT ?» box). An unexpected class is written next to the board status. NONE is never an event.\nIf a panel\'s board runs a different firmware, the panel says so in orange.\nTap the board name to choose it, long-press it to disconnect. Tap the panel name to change it, hold it to ignore events (mute). Long-press a box to send a test. «Silence» recalibrates the board background.\nPARAMETER SETS (gear → Board thresholds): choose the firmware, tap “Read from board”, change the values, write a short description and tap “Save set”. “Recall” puts those values back in the list (yellow); then “Send to board” applies them. Sets are per firmware and stay in this browser; “Export” and “Import” move them between phones with a file.\nEach board accepts at most 2 Bluetooth connections.',
+      'IC6A 보드 3개, 패널마다 1개, 패널 이름은 보드에 기록된 버전: 5.4-rc1d = 12/01 플라스틱 접촉으로도 재학습한 5.4-rc1c, 5.6-bmw-sp = 11/11 데모의 V5, 6.6-rc1 = Davide의 V6.6 (페라리와 인접 차량 문 닫힘 NONE, 1.5초 창).\n각 이벤트는 보드가 보낸 클래스의 박스로 들어가며 합치거나 옮기지 않습니다: 5.6-bmw-sp는 7개 박스, 5.4-rc1d는 5개, 6.6-rc1은 6개: CONTACT, IMPACT NO DAMAGE, IMPACT DAMAGE / PERSON, SCRATCH, SUSPICIOUS (손상 라벨은 보드의 EVT 줄로 오며 2.5초 안에 오지 않으면 «IMPACT ?» 박스로 갑니다). 예상하지 못한 클래스는 보드 상태 옆에 표시됩니다. NONE은 이벤트가 아닙니다.\n패널의 보드 펌웨어가 다르면 주황색으로 표시됩니다.\n보드 이름을 눌러 선택하고, 길게 눌러 연결을 끊습니다. 패널 이름을 눌러 바꾸고, 길게 누르고 있으면 음소거. 박스를 길게 누르면 테스트를 보냅니다. «무음 보정»은 보드의 배경을 다시 측정합니다.\n파라미터 세트 (설정 → 보드 임계값): 펌웨어를 선택하고 «보드에서 읽기»를 누른 뒤 값을 바꾸고, 짧은 설명을 쓰고 «세트 저장»을 누르세요. «불러오기»는 그 값을 목록에 다시 넣고 (노란색), «보드로 보내기»로 적용합니다. 세트는 펌웨어별로 이 브라우저에 저장되며 «내보내기»와 «가져오기»로 파일을 통해 다른 휴대폰으로 옮길 수 있습니다.\n각 보드는 최대 2개의 블루투스 연결만 허용합니다.']
   };
   function T(k, a) {
     var v = D[k] ? D[k][lang] : k;
