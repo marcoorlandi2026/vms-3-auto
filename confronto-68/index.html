@@ -6,9 +6,10 @@
 <meta name="theme-color" content="#0a1220">
 <title>VMS · 6.8 e 6.8.1</title>
 <!-- VMS «6.8 e 6.8.1» (02/12/2026 notte): confronto delle due V6.8 di Davide (6.8 = V6_8_pipeline, 6.8.1 = la stessa con
-     le feature calcolate piu' in fretta; firmware VmsRF68 / VmsRF681), un riquadro per scheda, 6 box in tutti e due
-     (IMPACT diviso in NO DAMAGE / DAMAGE con l'etichetta della riga EVT, come la 6.6), «recupero» sotto i PERSON usciti dal
-     recupero PERSON (strada in coda alla riga EVT), set salvati come sotto con i valori di Davide gia' pronti.
+     le feature calcolate piu' in fretta; firmware VmsRF68 / VmsRF681), un riquadro per scheda, 5 box in tutti e due
+     (03/12: un solo IMPACT con DAMAGE e NO DAMAGE insieme; etichetta e punteggio del danno dalla riga EVT nel CSV),
+     «recupero» sotto i PERSON usciti dal recupero PERSON (strada in coda alla riga EVT), tempo di rispetto tra eventi
+     impostabile (1 s di partenza), set salvati come sotto con i valori di Davide gia' pronti.
      Generata con tools\vms_confronto_68_web\crea_68.py dalla pagina a due riquadri qui sotto. -->
 <!-- VMS «5.4-rc1d e 5.6-bmw-sp» (02/12/2026): confronto dei due firmware scritti il 02/12 mattina (5.4-rc1d = 5.4-rc1c + 10
      CONTACT del 01/12; 5.6-bmw-sp = V5 dell'11/11), un riquadro per scheda, eventi senza unioni. In piu', nella pagina
@@ -165,6 +166,11 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
     <p class="setnote" id="mergeNote" style="display:none"></p>
   </div>
   <div class="setcard">
+    <h3 id="gapTitle"></h3>
+    <div class="throw" style="border-top:0"><span class="tl" id="gapLbl"></span><button id="gapMinus" type="button">−</button><input id="gapIn" type="number" inputmode="decimal" min="0" max="10" step="0.1"><button id="gapPlus" type="button">+</button></div>
+    <p class="setnote" id="gapNote"></p>
+  </div>
+  <div class="setcard">
     <h3 id="logTitle"></h3>
     <div class="thbtns" style="margin-top:4px"><button id="logSave" class="go"></button><button id="logClear"></button></div>
     <p class="setnote" id="logNote"></p>
@@ -209,7 +215,9 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
   var STORE = 'vms_confronto_68';   // impostazioni separate dalle altre pagine (v2: riquadri con i nomi delle versioni)
   var LABEL_WAIT_MS = 2500, LABEL_KEEP_MS = 4000, LABEL_DP = 0.0101;   // 6.5: attesa della riga EVT, tolleranza su p
   var DMG_SLOT = -1;   // il terzo riquadro (6.5) divide IMPACT in NO DAMAGE / DAMAGE
-  var DMG_ALL = true;   // 6.8 e 6.8.1 (02/12 notte): tutti e due i riquadri dividono IMPACT in NO DAMAGE / DAMAGE
+  var DMG_ALL = true;   // 6.8 e 6.8.1: canale testo sempre acceso (righe EVT: etichetta e punteggio del danno, strada)
+  var DMG_SPLIT = false;   // 03/12 (Marco): un solo box IMPACT che raccoglie DAMAGE e NO DAMAGE
+  var GAP_DEF_S = 1, GAP_MAX_S = 10;   // 03/12 (Marco): tempo di rispetto tra eventi, di partenza 1 s (0 = spento)
 
   // stesse classi e colori dei riquadri del VMS Tuner e dell'app Android;
   // le ultime due solo nel riquadro 6.5 (stesso evento IMPACT, etichetta dalla RF del danno)
@@ -240,7 +248,7 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
   var D = {
     title: ['VMS · 6.8 e 6.8.1', 'VMS · 6.8 and 6.8.1', 'VMS · 6.8 및 6.8.1'],
     reset: ['Azzera', 'Reset', '초기화'],
-    'st.nodmg': ['collegata, ma senza canale testo: DAMAGE / NO DAMAGE non arrivano', 'connected, but no text channel: DAMAGE / NO DAMAGE cannot arrive', '연결됨, 텍스트 채널 없음: DAMAGE / NO DAMAGE를 받을 수 없습니다'],
+    'st.nodmg': ['collegata, ma senza canale testo: punteggio del danno e recupero non arrivano', 'connected, but no text channel: damage score and recovery cannot arrive', '연결됨, 텍스트 채널 없음: 손상 점수와 복구 정보를 받을 수 없습니다'],
     'imp.unk': ['IMPACT\n?', 'IMPACT\n?', 'IMPACT\n?'],
     lang: ['Lingua', 'Language', '언어'],
     'reset.ask': ['Azzerare i contatori dei due riquadri?', 'Reset the counters of both panels?', '두 패널의 카운터를 초기화할까요?'],
@@ -379,15 +387,20 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
       '체크를 해제하면 메인 화면에서 해당 차량이 숨겨지고, 화면은 남은 패널로 나뉩니다. 숨겨진 패널은 보드와의 연결을 유지하며 이벤트를 계속 셉니다.'],
     'set.show_min': ['Deve restare almeno un riquadro', 'At least one panel must stay visible', '최소 한 개의 패널은 표시되어야 합니다'],
     'help.title': ['Come si usa', 'How to use', '사용 방법'],
+    'gap.title': ['Tempo di rispetto tra eventi', 'Hold-off time between events', '이벤트 간 유지 시간'],
+    'gap.lbl': ['Secondi (0 = spento)', 'Seconds (0 = off)', '초 (0 = 끔)'],
+    'gap.note': ['Un evento che arriva prima di questo tempo dall\'ultimo evento contato della stessa scheda, di qualsiasi classe, viene ignorato: non si conta e non si mostra (resta nel CSV con la nota «ignorato»). Vale per ogni riquadro separatamente. Di partenza 1 s; resta memorizzato in questo telefono (o browser).',
+      'An event arriving sooner than this after the last counted event of the same board, of any class, is ignored: it is not counted or shown (it stays in the CSV with the note «ignorato»). Applies to each panel separately. 1 s by default; remembered on this phone (or browser).',
+      '같은 보드에서 마지막으로 센 이벤트 후 이 시간보다 빨리 온 이벤트는 클래스와 관계없이 무시됩니다: 세지도 표시하지도 않습니다 (CSV에는 «ignorato»로 남습니다). 패널마다 따로 적용됩니다. 기본 1초, 이 휴대폰(또는 브라우저)에 저장됩니다.'],
     nobt: ['Questo browser non ha il Bluetooth. Su Android e PC usa Chrome o Edge; su iPhone/iPad l\'app gratuita Bluefy.',
       'This browser has no Bluetooth. On Android and PC use Chrome or Edge; on iPhone/iPad the free Bluefy app.',
       '이 브라우저는 블루투스를 지원하지 않습니다. Android와 PC에서는 Chrome 또는 Edge, iPhone/iPad에서는 무료 앱 Bluefy를 사용하세요.'],
     nosecure: ['Il Bluetooth funziona solo se la pagina è aperta da un indirizzo https (o da localhost sul PC).',
       'Bluetooth only works when the page is opened from an https address (or from localhost on the PC).',
       '블루투스는 https 주소(또는 PC의 localhost)에서 페이지를 열 때만 작동합니다.'],
-    help: ['Due schede IC6A, una per riquadro, col nome della versione scritta sulla scheda: 6.8 e 6.8.1, le V6.8 di Davide del 02/12. Hanno gli stessi modelli e le stesse decisioni (Davide: F1 78,59%, 635 corretti su 750 uscite nel test, 13 falsi sui NONE); la 6.8.1 calcola le feature più in fretta (FFT reale): ci si aspettano gli stessi eventi con meno CPU. Novità della V6.8 rispetto alla 6.6: proposte deboli e RF PERSON di recupero (+4 PERSON su 21 nel test di Davide); un PERSON recuperato può arrivare qualche secondo dopo il colpo (vedi «Attesa massima del PERSON recuperato»).\nOgni evento va nel box della classe che manda la scheda: 6 box, CONTACT, IMPACT NO DAMAGE, IMPACT DAMAGE / PERSON, SCRATCH, SUSPICIOUS (l\'etichetta del danno arriva dalla scheda con la riga EVT; se non arriva entro 2,5 s l\'evento va nel box «IMPACT ?»). «recupero» sotto il numero = evento uscito dal recupero PERSON. Una classe non prevista viene scritta accanto allo stato della scheda. NONE non è mai un evento.\nSe la scheda di un riquadro ha un firmware diverso (anche 6.8.1 al posto di 6.8), il riquadro lo scrive in arancione.\nTocca il nome della scheda per sceglierla, tienilo premuto per scollegarla. Tocca il nome del riquadro per cambiarlo, tienilo premuto per ignorare gli eventi (muto). Tieni premuto un box per mandare una prova. «Silenzio» ricalibra il fondo della scheda (circa 10 s, LED blu acceso fino alla fine).\nSET DI PARAMETRI (ingranaggio → Soglie delle schede): scegli il firmware, tocca «Leggi dalla scheda», cambia i valori, scrivi una breve descrizione e tocca «Salva set». «Richiama» rimette quei valori nell\'elenco (in giallo): poi «Invia alla scheda» li applica. Già pronti per tutte e due: «Davide · valori V6.8» (i valori iniziali) e «PERSON entro 4 s». I set sono per firmware e restano in questo browser; «Esporta» e «Importa» li passano da un telefono all\'altro con un file.\nOgni scheda accetta al massimo 2 collegamenti Bluetooth.',
-      'Two IC6A boards, one per panel, named after the version written on the board: 6.8 and 6.8.1, Davide\'s V6.8 of 02/12. They have the same models and the same decisions (Davide: F1 78.59%, 635 correct out of 750 outputs on the test, 13 false alarms on NONE); 6.8.1 computes the features faster (real FFT): the same events are expected with less CPU. New in V6.8 compared with 6.6: weak proposals and a PERSON recovery RF (+4 PERSON out of 21 on Davide\'s test); a recovered PERSON may arrive a few seconds after the hit (see “Maximum wait of the recovered PERSON”).\nEach event goes to the box of the class the board sends: 6 boxes, CONTACT, IMPACT NO DAMAGE, IMPACT DAMAGE / PERSON, SCRATCH, SUSPICIOUS (the damage label comes from the board in the EVT line; if it does not arrive within 2.5 s the event goes to the «IMPACT ?» box). «recovery» under the number = event produced by the PERSON recovery. An unexpected class is written next to the board status. NONE is never an event.\nIf a panel\'s board runs a different firmware (also 6.8.1 instead of 6.8), the panel says so in orange.\nTap the board name to choose it, long-press it to disconnect. Tap the panel name to change it, hold it to ignore events (mute). Long-press a box to send a test. «Silence» recalibrates the board background (about 10 s, blue LED on until the end).\nPARAMETER SETS (gear → Board thresholds): choose the firmware, tap “Read from board”, change the values, write a short description and tap “Save set”. “Recall” puts those values back in the list (yellow); then “Send to board” applies them. Ready for both: “Davide · V6.8 values” (the initial values) and “PERSON within 4 s”. Sets are per firmware and stay in this browser; “Export” and “Import” move them between phones with a file.\nEach board accepts at most 2 Bluetooth connections.',
-      'IC6A 보드 2개, 패널마다 1개, 패널 이름은 보드에 기록된 버전: 6.8과 6.8.1, 12/02 Davide의 V6.8. 모델과 결정이 같습니다 (Davide: F1 78.59%, 테스트에서 출력 750개 중 정답 635개, NONE 오경보 13개). 6.8.1은 특징을 더 빨리 계산합니다 (실수 FFT): 같은 이벤트를 더 적은 CPU로 기대합니다. 6.6 대비 V6.8의 새 기능: 약한 제안과 PERSON 복구 RF (Davide 테스트에서 PERSON 21개 중 +4개). 복구된 PERSON은 충격 후 몇 초 늦게 올 수 있습니다 («복구된 PERSON 최대 대기» 참고).\n각 이벤트는 보드가 보낸 클래스의 박스로 들어갑니다: 6개 박스, CONTACT, IMPACT NO DAMAGE, IMPACT DAMAGE / PERSON, SCRATCH, SUSPICIOUS (손상 라벨은 보드의 EVT 줄로 오며 2.5초 안에 오지 않으면 «IMPACT ?» 박스로 갑니다). 숫자 아래 «복구» = PERSON 복구에서 나온 이벤트. 예상하지 못한 클래스는 보드 상태 옆에 표시됩니다. NONE은 이벤트가 아닙니다.\n패널의 보드 펌웨어가 다르면 (6.8 대신 6.8.1도) 주황색으로 표시됩니다.\n보드 이름을 눌러 선택하고, 길게 눌러 연결을 끊습니다. 패널 이름을 눌러 바꾸고, 길게 누르고 있으면 음소거. 박스를 길게 누르면 테스트를 보냅니다. «무음 보정»은 보드의 배경을 다시 측정합니다 (약 10초, 끝날 때까지 파란 LED 켜짐).\n파라미터 세트 (설정 → 보드 임계값): 펌웨어를 선택하고 «보드에서 읽기»를 누른 뒤 값을 바꾸고, 짧은 설명을 쓰고 «세트 저장»을 누르세요. «불러오기»는 그 값을 목록에 다시 넣고 (노란색), «보드로 보내기»로 적용합니다. 두 펌웨어 모두 준비됨: «Davide · V6.8 값» (초기값)과 «PERSON 4초 이내». 세트는 펌웨어별로 이 브라우저에 저장되며 «내보내기»와 «가져오기»로 파일을 통해 다른 휴대폰으로 옮길 수 있습니다.\n각 보드는 최대 2개의 블루투스 연결만 허용합니다.']
+    help: ['Due schede IC6A, una per riquadro, col nome della versione scritta sulla scheda: 6.8 e 6.8.1, le V6.8 di Davide del 02/12. Hanno gli stessi modelli e le stesse decisioni (Davide: F1 78,59%, 635 corretti su 750 uscite nel test, 13 falsi sui NONE); la 6.8.1 calcola le feature più in fretta (FFT reale): ci si aspettano gli stessi eventi con meno CPU. Novità della V6.8 rispetto alla 6.6: proposte deboli e RF PERSON di recupero (+4 PERSON su 21 nel test di Davide); un PERSON recuperato può arrivare qualche secondo dopo il colpo (vedi «Attesa massima del PERSON recuperato»).\nOgni evento va nel box della classe che manda la scheda: 5 box, CONTACT, IMPACT, PERSON, SCRATCH / SUSPICIOUS. IMPACT raccoglie DAMAGE e NO DAMAGE: sotto il numero c\'è il punteggio del danno («dmg»), nel CSV anche l\'etichetta. «recupero» sotto il numero = evento uscito dal recupero PERSON. Una classe non prevista viene scritta accanto allo stato della scheda. NONE non è mai un evento.\nTEMPO DI RISPETTO (ingranaggio, di partenza 1 s): un evento che arriva prima di questo tempo dall\'ultimo evento contato della stessa scheda, di qualsiasi classe, viene ignorato (non si conta, resta nel CSV con la nota «ignorato»). 0 = spento.\nSe la scheda di un riquadro ha un firmware diverso (anche 6.8.1 al posto di 6.8), il riquadro lo scrive in arancione.\nTocca il nome della scheda per sceglierla, tienilo premuto per scollegarla. Tocca il nome del riquadro per cambiarlo, tienilo premuto per ignorare gli eventi (muto). Tieni premuto un box per mandare una prova. «Silenzio» ricalibra il fondo della scheda (circa 10 s, LED blu acceso fino alla fine).\nSET DI PARAMETRI (ingranaggio → Soglie delle schede): scegli il firmware, tocca «Leggi dalla scheda», cambia i valori, scrivi una breve descrizione e tocca «Salva set». «Richiama» rimette quei valori nell\'elenco (in giallo): poi «Invia alla scheda» li applica. Già pronti per tutte e due: «Davide · valori V6.8» (i valori iniziali) e «PERSON entro 4 s». I set sono per firmware e restano in questo browser; «Esporta» e «Importa» li passano da un telefono all\'altro con un file.\nOgni scheda accetta al massimo 2 collegamenti Bluetooth.',
+      'Two IC6A boards, one per panel, named after the version written on the board: 6.8 and 6.8.1, Davide\'s V6.8 of 02/12. They have the same models and the same decisions (Davide: F1 78.59%, 635 correct out of 750 outputs on the test, 13 false alarms on NONE); 6.8.1 computes the features faster (real FFT): the same events are expected with less CPU. New in V6.8 compared with 6.6: weak proposals and a PERSON recovery RF (+4 PERSON out of 21 on Davide\'s test); a recovered PERSON may arrive a few seconds after the hit (see “Maximum wait of the recovered PERSON”).\nEach event goes to the box of the class the board sends: 5 boxes, CONTACT, IMPACT, PERSON, SCRATCH / SUSPICIOUS. IMPACT collects DAMAGE and NO DAMAGE: the damage score («dmg») is under the number, the label is also in the CSV. «recovery» under the number = event produced by the PERSON recovery. An unexpected class is written next to the board status. NONE is never an event.\nHOLD-OFF TIME (gear, 1 s by default): an event arriving sooner than this after the last counted event of the same board, of any class, is ignored (not counted, kept in the CSV with the note «ignorato»). 0 = off.\nIf a panel\'s board runs a different firmware (also 6.8.1 instead of 6.8), the panel says so in orange.\nTap the board name to choose it, long-press it to disconnect. Tap the panel name to change it, hold it to ignore events (mute). Long-press a box to send a test. «Silence» recalibrates the board background (about 10 s, blue LED on until the end).\nPARAMETER SETS (gear → Board thresholds): choose the firmware, tap “Read from board”, change the values, write a short description and tap “Save set”. “Recall” puts those values back in the list (yellow); then “Send to board” applies them. Ready for both: “Davide · V6.8 values” (the initial values) and “PERSON within 4 s”. Sets are per firmware and stay in this browser; “Export” and “Import” move them between phones with a file.\nEach board accepts at most 2 Bluetooth connections.',
+      'IC6A 보드 2개, 패널마다 1개, 패널 이름은 보드에 기록된 버전: 6.8과 6.8.1, 12/02 Davide의 V6.8. 모델과 결정이 같습니다 (Davide: F1 78.59%, 테스트에서 출력 750개 중 정답 635개, NONE 오경보 13개). 6.8.1은 특징을 더 빨리 계산합니다 (실수 FFT): 같은 이벤트를 더 적은 CPU로 기대합니다. 6.6 대비 V6.8의 새 기능: 약한 제안과 PERSON 복구 RF (Davide 테스트에서 PERSON 21개 중 +4개). 복구된 PERSON은 충격 후 몇 초 늦게 올 수 있습니다 («복구된 PERSON 최대 대기» 참고).\n각 이벤트는 보드가 보낸 클래스의 박스로 들어갑니다: 5개 박스, CONTACT, IMPACT, PERSON, SCRATCH / SUSPICIOUS. IMPACT는 DAMAGE와 NO DAMAGE를 함께 셉니다: 숫자 아래에 손상 점수(«dmg»), CSV에는 라벨도 있습니다. 숫자 아래 «복구» = PERSON 복구에서 나온 이벤트. 예상하지 못한 클래스는 보드 상태 옆에 표시됩니다. NONE은 이벤트가 아닙니다.\n유지 시간 (설정, 기본 1초): 같은 보드에서 마지막으로 센 이벤트 후 이 시간보다 빨리 온 이벤트는 클래스와 관계없이 무시됩니다 (세지 않고 CSV에 «ignorato»로 남습니다). 0 = 끔.\n패널의 보드 펌웨어가 다르면 (6.8 대신 6.8.1도) 주황색으로 표시됩니다.\n보드 이름을 눌러 선택하고, 길게 눌러 연결을 끊습니다. 패널 이름을 눌러 바꾸고, 길게 누르고 있으면 음소거. 박스를 길게 누르면 테스트를 보냅니다. «무음 보정»은 보드의 배경을 다시 측정합니다 (약 10초, 끝날 때까지 파란 LED 켜짐).\n파라미터 세트 (설정 → 보드 임계값): 펌웨어를 선택하고 «보드에서 읽기»를 누른 뒤 값을 바꾸고, 짧은 설명을 쓰고 «세트 저장»을 누르세요. «불러오기»는 그 값을 목록에 다시 넣고 (노란색), «보드로 보내기»로 적용합니다. 두 펌웨어 모두 준비됨: «Davide · V6.8 값» (초기값)과 «PERSON 4초 이내». 세트는 펌웨어별로 이 브라우저에 저장되며 «내보내기»와 «가져오기»로 파일을 통해 다른 휴대폰으로 옮길 수 있습니다.\n각 보드는 최대 2개의 블루투스 연결만 허용합니다.']
   };
   function T(k, a) {
     var v = D[k] ? D[k][lang] : k;
@@ -406,13 +419,20 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
   var MERGE_TO = { 4: 0, 5: 1 };
   // elenco di tutti gli eventi ricevuti (per il CSV): resta finche' la pagina e' aperta
   var evlog = [];
+  // 03/12: tempo di rispetto tra eventi in secondi (ingranaggio), memorizzato; 0 = spento
+  var gapS = gapClamp(saved.gap_s === undefined ? GAP_DEF_S : saved.gap_s);
+  function gapClamp(v) {
+    v = parseFloat(String(v).replace(',', '.'));
+    if (!isFinite(v)) return GAP_DEF_S;
+    return Math.max(0, Math.min(GAP_MAX_S, Math.round(v * 10) / 10));
+  }
   // impostazione dell'ingranaggio: quali riquadri si vedono (sempre almeno uno; di default tutti e tre)
   var show = DEFAULT_CARS.map(function (c, i) { return !(saved.show && saved.show[i] === false); });
   if (!show.some(Boolean)) show = DEFAULT_CARS.map(function () { return true; });
   function save() {
     try {
       localStorage.setItem(STORE, JSON.stringify({
-        lang: LANGS[lang][0], merge: merge, show: show,
+        lang: LANGS[lang][0], merge: merge, show: show, gap_s: gapS,
         slots: slots.map(function (s) { return { car: s.car, id: s.devId, name: s.devName }; })
       }));
     } catch (e) { /* niente */ }
@@ -445,7 +465,8 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
       i: i, car: sv.car || DEFAULT_CARS[i], devId: sv.id || '', devName: sv.name || '', version: '',
       dev: null, rx: null, tx: null, tc: null, gen: 0, connected: false, kind: 0, calAt: 0, calHeard: false, textBuf: '',
       verAt: 0, textOn: false, parAt: 0, parThen: null, parSending: false, params: null, muteHeld: false, muteTail: 0, muteSent: 0,
-      dmgView: DMG_ALL || i === DMG_SLOT, pend: [], evtq: [], rtpend: [], rtq: [], testLabel: '', testAt: 0,
+      dmgView: DMG_ALL || i === DMG_SLOT, dmgSplit: DMG_SPLIT && (DMG_ALL || i === DMG_SLOT), lastEvAt: 0,
+      pend: [], evtq: [], rtpend: [], rtq: [], testLabel: '', testAt: 0,
       stateKey: sv.id ? 'st.repick' : 'st.choose', stateArgs: null,
       count: CLASSES.map(function () { return 0; }), litUntil: CLASSES.map(function () { return 0; }),
       lastAt: CLASSES.map(function () { return 0; }), last: CLASSES.map(function () { return ''; }), tiles: [], mode: ''
@@ -522,7 +543,7 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
     var mm = MERGE_TO;
     var mode = merge ? 'm5' : (fam === '2' && !anyMulti && s.count[6] === 0 ? 'v4' : ((fam === '6' || /^5\.4/.test(s.version || s.car)) && !anyMulti ? 'v65' : 'v7'));
     // 6.5: C, IMPACT NO DAMAGE, IMPACT DAMAGE / P, S, SU; «IMPACT ?» solo se un IMPACT e' arrivato senza etichetta
-    if (s.dmgView) mode = s.count[K_IMPACT] + (merge ? s.count[5] : 0) > 0 ? 'dmg1' : 'dmg';
+    if (s.dmgSplit) mode = s.count[K_IMPACT] + (merge ? s.count[5] : 0) > 0 ? 'dmg1' : 'dmg';
     if (mode !== s.mode) layout(s, mode);
     var now = Date.now();
     s.tiles.forEach(function (x, k) {
@@ -764,7 +785,12 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
     var muted = s.muteHeld || muteLeft(s) > 0;
     var ev = { p: p, at: new Date() };
     if (muted) { logEvent(s, ev, 'muto'); return; }   // muto: l'evento non si conta e non si mostra (ma resta nel CSV, segnato)
-    if (s.dmgView && p[2] === 'IMPACT') { impactArrived(s, ev); return; }
+    // 03/12: tempo di rispetto tra eventi (ingranaggio): prima di gapS secondi dall'ultimo evento contato di questa scheda
+    // (qualsiasi classe) l'evento non si conta e non si mostra; resta nel CSV, segnato
+    var nowMs = Date.now();
+    if (gapS > 0 && s.lastEvAt && nowMs - s.lastEvAt < gapS * 1000) { ignoreEvent(s, ev, nowMs - s.lastEvAt); return; }
+    s.lastEvAt = nowMs;
+    if (s.dmgSplit && p[2] === 'IMPACT') { impactArrived(s, ev); return; }
     var row = logEvent(s, ev, '');
     var k = -1;
     for (var i = 0; i < CLASSES.length; i++) if (CLASSES[i].wire === p[2] && !CLASSES[i].dmg) { k = i; break; }
@@ -777,31 +803,41 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
   // La riga EVT della V6.8 finisce con la strada: PRIMARY (sniffer) o PERSON_RECOVERY (recupero PERSON, puo' uscire qualche
   // secondo dopo il colpo). Si abbina all'evento "E,<n>,<CLASSE>,<p>" per classe e probabilita', in qualsiasi ordine;
   // senza riga EVT (o senza il campo) l'evento resta com'e'.
-  function routeArrived(s, k, ev, row) {
+  // 03/12: anche IMPACT passa di qui (un solo box): la riga EVT porta etichetta e punteggio del danno nel CSV
+  function routeArrived(s, k, ev, row, ignored) {
     var now = Date.now(), pe = parseFloat(ev.p[3]), cls = CLASSES[k].key;
-    var it = { k: k, cls: cls, pe: pe, at: now, row: row, lastAt: s.lastAt[k] };
+    var it = { k: k, cls: cls, pe: pe, at: now, row: row, lastAt: s.lastAt[k], ignored: !!ignored };
     s.rtq = s.rtq.filter(function (r) { return now - r.at < LABEL_KEEP_MS; });
     for (var i = 0; i < s.rtq.length; i++) {
-      if (s.rtq[i].cls === cls && Math.abs(s.rtq[i].pmax - pe) <= LABEL_DP) { applyRoute(s, it, s.rtq.splice(i, 1)[0].route); return; }
+      if (s.rtq[i].cls === cls && Math.abs(s.rtq[i].pmax - pe) <= LABEL_DP) { applyRoute(s, it, s.rtq.splice(i, 1)[0]); return; }
     }
     s.rtpend.push(it);
     if (s.rtpend.length > 20) s.rtpend.shift();
   }
   function routeLine(s, p) {
-    var r = { cls: p[1], pmax: parseFloat(p[3]), route: p.length >= 10 ? p[9] : '', at: Date.now() };
+    var r = { cls: p[1], pmax: parseFloat(p[3]), route: p.length >= 10 ? p[9] : '', label: p[8] || '', pdmg: parseFloat(p[6]), at: Date.now() };
     for (var i = 0; i < s.rtpend.length; i++) {
-      if (s.rtpend[i].cls === r.cls && Math.abs(s.rtpend[i].pe - r.pmax) <= LABEL_DP) { applyRoute(s, s.rtpend.splice(i, 1)[0], r.route); return; }
+      if (s.rtpend[i].cls === r.cls && Math.abs(s.rtpend[i].pe - r.pmax) <= LABEL_DP) { applyRoute(s, s.rtpend.splice(i, 1)[0], r); return; }
     }
     s.rtq.push(r);
     if (s.rtq.length > 20) s.rtq.shift();
   }
-  function applyRoute(s, it, route) {
-    if (!route) return;
+  function applyRoute(s, it, r) {
+    var route = r.route || '', dmg = it.cls === 'IMPACT' && isFinite(r.pdmg) && r.pdmg >= 0 ? r.pdmg : NaN;
     if (it.row) {
-      it.row[10] = route;
+      if (it.cls === 'IMPACT' && /^IMPACT_/.test(r.label)) it.row[8] = r.label;
+      if (isFinite(dmg)) it.row[9] = dmg.toFixed(4);
+      if (route) it.row[10] = route;
       if (route === 'PERSON_RECOVERY') it.row[11] = (it.row[11] ? it.row[11] + '; ' : '') + 'recupero PERSON';
     }
-    if (route === 'PERSON_RECOVERY' && s.lastAt[it.k] === it.lastAt) { s.last[it.k] += '  ' + T('rec.short'); render(s); }
+    if (it.ignored || s.lastAt[it.k] !== it.lastAt) return;
+    var add = (isFinite(dmg) ? '  dmg ' + dmg.toFixed(2) : '') + (route === 'PERSON_RECOVERY' ? '  ' + T('rec.short') : '');
+    if (add) { s.last[it.k] += add; render(s); }
+  }
+  // 03/12: evento arrivato prima del tempo di rispetto: solo nel CSV (nota «ignorato»), abbinato lo stesso alla sua riga EVT
+  function ignoreEvent(s, ev, dt) {
+    var row = logEvent(s, ev, 'ignorato: ' + dt + ' ms dal precedente (rispetto ' + gapS + ' s)');
+    for (var k = 0; k < CLASSES.length; k++) if (CLASSES[k].wire === ev.p[2] && !CLASSES[k].dmg) { routeArrived(s, k, ev, row, true); return; }
   }
   function routeExpire(s) {
     var now = Date.now();
@@ -843,7 +879,7 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
   function gotEvt(s, line) {
     var p = line.split(',');
     if (p.length < 9) return;
-    if (p[1] !== 'IMPACT') { routeLine(s, p); return; }
+    if (!s.dmgSplit || p[1] !== 'IMPACT') { routeLine(s, p); return; }
     var r = { pmax: parseFloat(p[3]), pdmg: parseFloat(p[6]), label: p[8], route: p.length >= 10 ? p[9] : '', at: Date.now() };
     for (var i = 0; i < s.pend.length; i++) {
       if (Math.abs(s.pend[i].pe - r.pmax) <= LABEL_DP) { impactResolved(s, s.pend.splice(i, 1)[0], r); return; }
@@ -1237,7 +1273,7 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
 
   function clearCounts(s) {
     for (var k = 0; k < CLASSES.length; k++) { s.count[k] = 0; s.litUntil[k] = 0; s.lastAt[k] = 0; s.last[k] = ''; }
-    s.unknown = null;
+    s.unknown = null; s.lastEvAt = 0;
   }
 
   // dopo una ricarica: le schede gia' autorizzate si ricollegano da sole dove il browser lo permette
@@ -1273,6 +1309,9 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
     document.getElementById('mergeNote').textContent = T('set.merge_note');
     document.getElementById('showTitle').textContent = T('set.show');
     document.getElementById('showNote').textContent = T('set.show_note');
+    document.getElementById('gapTitle').textContent = T('gap.title');
+    document.getElementById('gapLbl').textContent = T('gap.lbl');
+    document.getElementById('gapNote').textContent = T('gap.note');
     document.getElementById('logTitle').textContent = T('log.title');
     document.getElementById('logClear').textContent = T('log.clear');
     document.getElementById('logNote').textContent = T('log.note');
@@ -1362,6 +1401,12 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
     var sw = document.getElementById('mergeSw');
     sw.checked = merge;
     sw.addEventListener('change', function () { merge = sw.checked; save(); slots.forEach(render); });
+    var gin = document.getElementById('gapIn');
+    function gapSet(v) { gapS = gapClamp(v); gin.value = String(gapS); save(); }
+    gin.value = String(gapS);
+    gin.addEventListener('change', function () { gapSet(gin.value === '' ? gapS : gin.value); });
+    document.getElementById('gapMinus').addEventListener('click', function () { gapSet(gapS - 0.1); });
+    document.getElementById('gapPlus').addEventListener('click', function () { gapSet(gapS + 0.1); });
     var box = document.getElementById('cards');
     for (var i = 0; i < DEFAULT_CARS.length; i++) { slots.push(buildSlot(i)); box.appendChild(slots[i].card); }
     buildShowList();
