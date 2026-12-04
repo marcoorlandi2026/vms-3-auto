@@ -1,0 +1,897 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a1220">
+<title>VMS · BT check</title>
+<!-- VMS «BT check» (04/12/2026): prova di qualita' e stabilita' del Bluetooth delle schede IC6A, insieme al firmware di
+     prova VmsBTCheck (C:\VMS_Platform\firmware\VmsBTCheck, nome Bluetooth VmsBT_XXXXXX). Protocollo in src/btchk.h.
+     Con una scheda col firmware normale (VmsRF*) fa solo collegamenti, ping e stabilita' (ping/pong).
+     Web Bluetooth: Chrome/Edge su Android e PC (https o localhost). Risultati salvati in questo browser, CSV scaricabile. -->
+<style>
+:root{--bg:#0a1220;--card:#0f1e35;--tile:#0e1c30;--txt:#e6eef8;--mut:#8aaac8;--bright:#c0d8f0;--line:#1f3a5f;
+  --ok:#2dc653;--warn:#ffb347;--ko:#e63946;--na:#6c7f96}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+body{padding:calc(6px + env(safe-area-inset-top)) 10px calc(12px + env(safe-area-inset-bottom));max-width:1100px;margin:0 auto}
+.top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.top h1{flex:1;min-width:150px;font-size:19px;margin:0}
+button,select{background:#1a3560;color:var(--txt);border:1.5px solid #2d5096;border-radius:8px;font-size:14px;min-height:36px;padding:0 11px;font-family:inherit;cursor:pointer}
+button.main{background:#0b4f8a;border-color:#4dabf7;font-weight:700}
+button.run{background:#5a3a00;border-color:var(--warn)}
+button:disabled{opacity:.4;cursor:default}
+.banner{background:#3a1218;border:1px solid var(--ko);color:#ffd7db;border-radius:10px;padding:8px 10px;font-size:14px;margin-bottom:8px}
+.hint{color:var(--mut);font-size:13px;margin:4px 2px 10px}
+.card{background:var(--card);border:2px solid var(--line);border-radius:12px;padding:8px 10px;margin-bottom:10px}
+.card.g0{border-color:var(--ok)} .card.g1{border-color:var(--warn)} .card.g2{border-color:var(--ko)}
+.head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.dot{width:14px;height:14px;border-radius:50%;background:var(--ko);flex:none}
+.dot.k1{background:#f77f00} .dot.k2{background:var(--ok)}
+.name{font-weight:800;font-size:17px}
+.fw{color:var(--mut);font-size:13px}
+.state{color:var(--mut);font-size:13px;flex:1;min-width:120px}
+.grade{font-weight:800;font-size:14px;padding:2px 10px;border-radius:7px;color:#0a1220}
+.grade.g0{background:var(--ok)} .grade.g1{background:var(--warn)} .grade.g2{background:var(--ko);color:#fff} .grade.gn{background:var(--na)}
+.live{display:grid;grid-template-columns:repeat(auto-fill,minmax(122px,1fr));gap:6px;margin:8px 0}
+.kv{background:var(--tile);border:1px solid var(--line);border-radius:8px;padding:4px 7px;min-width:0}
+.kv .k{font-size:11px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kv .v{font-size:16px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kv.g0{border-color:var(--ok)} .kv.g1{border-color:var(--warn)} .kv.g2{border-color:var(--ko)}
+.kv.g0 .v{color:var(--ok)} .kv.g1 .v{color:var(--warn)} .kv.g2 .v{color:#ff6b75}
+.btns{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.prog{height:6px;background:#132a47;border-radius:3px;overflow:hidden;margin:8px 0 2px}
+.prog>div{height:100%;background:#4dabf7;width:0}
+.step{font-size:13px;color:var(--bright);min-height:17px}
+canvas.spark{width:100%;height:46px;display:block;margin-top:6px;background:var(--tile);border-radius:6px}
+details{margin-top:6px}
+summary{cursor:pointer;color:var(--mut);font-size:13px}
+.log{font:12px/1.35 ui-monospace,Consolas,monospace;color:#b8cce0;max-height:180px;overflow:auto;white-space:pre-wrap;background:#081120;border-radius:6px;padding:6px;margin-top:4px}
+h2{font-size:16px;margin:18px 2px 6px}
+.tblwrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:5px 7px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{background:#10233d;color:var(--bright);position:sticky;top:0}
+td.g0{color:var(--ok)} td.g1{color:var(--warn)} td.g2{color:#ff6b75;font-weight:700}
+.help{font-size:13.5px;line-height:1.45;color:#cfdced}
+.help b{color:#fff}
+.help code{background:#132a47;padding:0 4px;border-radius:4px}
+.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#1a3560;border:1px solid #4dabf7;border-radius:10px;padding:9px 14px;font-size:14px;display:none;max-width:92vw;z-index:9}
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>VMS · BT check</h1>
+  <button class="main" id="add">+ Aggiungi scheda</button>
+  <button id="all">Test di tutte</button>
+</div>
+<div id="banner" class="banner" style="display:none"></div>
+<div class="hint">Per confrontare le schede tienile tutte nello stesso punto, col telefono alla stessa distanza (circa 1 m) e lo schermo acceso.
+  Il <b>Test completo</b> dura circa 2 minuti e va fatto una scheda alla volta; la <b>Stabilità</b> può girare su più schede insieme.</div>
+<div id="cards"></div>
+
+<h2>Risultati</h2>
+<div class="btns" style="margin-bottom:6px">
+  <label class="hint" style="margin:0"><input type="checkbox" id="onlyLast" checked> solo l'ultimo per scheda e tipo</label>
+  <button id="csv">Scarica CSV</button>
+  <button id="clear">Cancella risultati</button>
+</div>
+<div class="tblwrap"><table id="res"></table></div>
+
+<h2>Come leggere i risultati</h2>
+<div class="help">
+<p><b>Firmware sulla scheda.</b> La prova completa serve il firmware <b>VmsBTCheck</b> (nome Bluetooth <code>VmsBT_XXXXXX</code>, le stesse 6 cifre
+del nome <code>VmsRF3_XXXXXX</code>). Ha il Bluetooth configurato esattamente come i firmware VmsRF. Con il firmware normale la pagina fa solo
+collegamenti, ping e stabilità.</p>
+<p><b>Collegamenti</b>: 5 volte scollega e ricollega. Si misurano il tempo e i tentativi falliti. Verde: nessun fallimento e mediana ≤ 2,5 s.</p>
+<p><b>Ping</b>: 100 domande e risposte, tempo di andata e ritorno. Verde: nessuna risposta persa e 95% sotto i 200 ms.</p>
+<p><b>Flusso verso il telefono / dal telefono</b>: 500 pacchetti da 20 byte il più in fretta possibile, in un senso e poi nell'altro.
+Contano i pacchetti persi (devono essere 0) e il <b>blocco massimo</b>, cioè quanto la scheda ha dovuto aspettare per spedire: ritrasmissioni
+e buchi radio. La velocità in kB/s dipende anche dal telefono: confrontala tra schede, non con un valore assoluto.</p>
+<p><b>Heartbeat</b>: 60 s di pacchetti ogni 50 ms con l'RSSI letto dalla scheda. Un <b>buco</b> è più di 300 ms senza pacchetti.
+<b>Ritardo max</b> è il ritardo peggiore rispetto al pacchetto più veloce. Con il timeout di supervisione dei firmware VmsRF a 420 ms, un buco
+vicino a 400 ms è quasi un distacco.</p>
+<p><b>RSSI</b>: potenza del segnale del telefono ricevuta dalla scheda. Verde ≥ −70 dBm, giallo fino a −82. Nella tabella, <b>Δ</b> è la
+differenza dalla mediana delle schede provate: 8 dB o più sotto le altre indica antenna o radio peggiore.</p>
+<p><b>Quarzo lento</b>: il quarzo a 32 kHz misurato dalla scheda contro il quarzo principale. Il controller Bluetooth ci conta il sonno tra un
+pacchetto e l'altro. Verde entro ±30 ppm, giallo fino a ±100. Oltre, o «fermo», il Bluetooth perde la sincronia.</p>
+<p><b>Distacchi</b>: collegamenti caduti da soli, cioè non chiusi dalla prova. Il motivo lo dice la scheda:
+<code>08</code> timeout di supervisione (segnale perso), <code>22</code>/<code>3e</code> link layer o collegamento non stabilito.
+<code>13</code> e <code>16</code> sono le chiusure normali.</p>
+<p><b>Timeout 4 s</b>: chiede alla scheda di allungare il timeout di supervisione da 0,42 a 4 s. Se una scheda che cade spesso smette di cadere,
+il problema è nei buchi brevi e il timeout dei firmware VmsRF è troppo stretto.</p>
+<p>Il voto della scheda è il peggiore tra quelli delle singole misure. Tieni lo schermo acceso: con lo schermo spento il telefono può
+chiudere il Bluetooth della pagina e i distacchi non sarebbero della scheda.</p>
+</div>
+<div id="toast" class="toast"></div>
+
+<script>
+(function () {
+  'use strict';
+  var NUS = '6e400001-b5a3-f393-e0a9-e50e24dcca9e', RX = '6e400002-b5a3-f393-e0a9-e50e24dcca9e', TX = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';
+  var STORE = 'vms_bt_check_results_v1';
+  var enc = new TextEncoder(), dec = new TextDecoder();
+  var boards = [];
+  var testQueue = Promise.resolve();
+  var wake = null;
+
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function now() { return performance.now(); }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function fmt(v, d) { return v == null || isNaN(v) ? '–' : Number(v).toFixed(d == null ? 0 : d).replace('.', ','); }
+  function pct(a, p) { if (!a.length) return null; var s = a.slice().sort(function (x, y) { return x - y; }); return s[Math.min(s.length - 1, Math.floor(p * (s.length - 1) + 0.5))]; }
+  function median(a) { return pct(a, 0.5); }
+  function hhmmss(d) { d = d || new Date(); return d.toTimeString().slice(0, 8); }
+  function toast(t) { var e = $('toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(e._t); e._t = setTimeout(function () { e.style.display = 'none'; }, 4000); }
+  function withTimeout(p, ms, what) {
+    return new Promise(function (res, rej) {
+      var t = setTimeout(function () { rej(new Error((what || 'operazione') + ': nessuna risposta in ' + (ms / 1000) + ' s')); }, ms);
+      p.then(function (v) { clearTimeout(t); res(v); }, function (e) { clearTimeout(t); rej(e); });
+    });
+  }
+  function keepAwake(on) {
+    try {
+      if (on && !wake && navigator.wakeLock) navigator.wakeLock.request('screen').then(function (w) { wake = w; w.addEventListener('release', function () { wake = null; }); }).catch(function () {});
+      if (!on && wake && !boards.some(busy)) { wake.release(); wake = null; }
+    } catch (e) { /* niente */ }
+  }
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && boards.some(busy)) keepAwake(true); });
+  function busy(b) { return !!(b.test || b.soak); }
+
+  if (!navigator.bluetooth) {
+    $('banner').style.display = 'block';
+    $('banner').textContent = window.isSecureContext ? 'Questo browser non ha il Web Bluetooth: usa Chrome o Edge (Android o PC).'
+      : 'Il Bluetooth funziona solo su https o localhost.';
+  }
+
+  // ------------------------------------------------------------------ voti
+  function g3(v, ok, warn, higherBetter) {
+    if (v == null || isNaN(v)) return -1;
+    if (higherBetter) return v >= ok ? 0 : v >= warn ? 1 : 2;
+    return v <= ok ? 0 : v <= warn ? 1 : 2;
+  }
+  var GRADE_TXT = { '-1': '–', 0: 'OK', 1: 'ATTENZIONE', 2: 'KO' };
+  function gcls(g) { return g < 0 ? 'gn' : 'g' + g; }
+  function worst(list) { var w = -1; list.forEach(function (g) { if (g > w) w = g; }); return w; }
+
+  // ------------------------------------------------------------------ scheda
+  function newBoard(dev) {
+    var b = {
+      dev: dev, id: dev.id, name: dev.name || '?', connected: false, gen: 0, wq: Promise.resolve(), rx: null, tx: null,
+      mode: null, fw: '', textBuf: '', waiters: [], lines: [], onBin: null, auto: true, manual: false,
+      info: null, conn: null, live: { rssi: null, rssiAt: 0 }, lastUptime: null, lastUptimeAt: 0, reboots: 0,
+      test: null, soak: null, longTo: false, logLines: [], grade: -1, el: null, spark: []
+    };
+    b.onVal = function (ev) { onValue(b, ev.target.value); };
+    b.onDisc = function () { onDisconnected(b); };
+    dev.addEventListener('gattserverdisconnected', b.onDisc);
+    return b;
+  }
+
+  function log(b, t) {
+    b.logLines.push(hhmmss() + '  ' + t);
+    if (b.logLines.length > 300) b.logLines.shift();
+    if (b.el) { var l = b.el.querySelector('.log'); l.textContent = b.logLines.slice().reverse().join('\n'); }
+  }
+
+  function onValue(b, v) {
+    var t = now();
+    var u8 = new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+    if (u8.length && (u8[0] === 1 || u8[0] === 2)) {   // pacchetti binari del firmware VmsBTCheck
+      var dv = new DataView(v.buffer, v.byteOffset, v.byteLength);
+      var p = u8[0] === 1 ? { type: 1, seq: dv.getUint32(1, true), bt: dv.getUint32(5, true), at: t }
+        : { type: 2, seq: dv.getUint16(1, true), bt: dv.getUint32(3, true), rssi: dv.getInt8(7), nconn: u8[8], blk: dv.getUint16(9, true), at: t };
+      if (p.type === 2 && p.rssi !== 127) { b.live.rssi = p.rssi; b.live.rssiAt = t; }
+      if (b.onBin) b.onBin(p);
+      return;
+    }
+    var s = dec.decode(u8);
+    if (b.mode === 'rf') { textLine(b, s.replace(/[\r\n]+$/, ''), t); return; }   // firmware normale: un messaggio per notifica
+    b.textBuf += s;
+    var i;
+    while ((i = b.textBuf.indexOf('\n')) >= 0) {
+      var line = b.textBuf.slice(0, i).replace(/\r$/, '');
+      b.textBuf = b.textBuf.slice(i + 1);
+      if (line) textLine(b, line, t);
+    }
+    if (b.textBuf.length > 400) b.textBuf = '';
+    if (b.mode == null && /^(HELLO|pong|E,)/.test(b.textBuf)) { var l2 = b.textBuf; b.textBuf = ''; textLine(b, l2, t); }   // VmsRF senza fine riga
+  }
+
+  function textLine(b, line, t) {
+    b.lines.push({ s: line, at: t });
+    if (b.lines.length > 400) b.lines.shift();
+    if (/^HELLO,/.test(line)) { b.fw = line.split(',').slice(1).join(' '); render(b); }
+    for (var k = 0; k < b.waiters.length; k++) {
+      var w = b.waiters[k];
+      if (w.pred(line)) { b.waiters.splice(k, 1); clearTimeout(w.timer); w.res({ s: line, at: t }); return; }
+    }
+  }
+
+  function waitLine(b, pred, ms, what) {
+    return new Promise(function (res, rej) {
+      var w = { pred: pred, res: res };
+      w.timer = setTimeout(function () {
+        var i = b.waiters.indexOf(w); if (i >= 0) b.waiters.splice(i, 1);
+        rej(new Error((what || 'risposta') + ' non arrivata in ' + (ms / 1000) + ' s'));
+      }, ms);
+      b.waiters.push(w);
+    });
+  }
+
+  function write(b, data, withResp) {
+    var p = b.wq.then(function () {
+      if (!b.connected || !b.rx) throw new Error('scheda non collegata');
+      var ch = b.rx;
+      if (!withResp && ch.writeValueWithoutResponse) return ch.writeValueWithoutResponse(data);
+      return ch.writeValueWithResponse ? ch.writeValueWithResponse(data) : ch.writeValue(data);
+    });
+    b.wq = p.catch(function () {});
+    return p;
+  }
+  function send(b, s) { return write(b, enc.encode(s + '\n')); }
+  function ask(b, cmd, prefix, ms) {
+    var w = waitLine(b, function (l) { return l.indexOf(prefix) === 0; }, ms || 4000, cmd);
+    return send(b, cmd).then(function () { return w; }, function (e) { w.catch(function () {}); throw e; });
+  }
+
+  // ------------------------------------------------------------------ collegamento
+  function connect(b, ms) {
+    var gen = ++b.gen;
+    b.state = 'collegamento…'; render(b);
+    var t0 = now();
+    return withTimeout(b.dev.gatt.connect(), ms || 15000, 'collegamento').then(function (server) {
+      return server.getPrimaryService(NUS);
+    }).then(function (svc) {
+      return Promise.all([svc.getCharacteristic(TX), svc.getCharacteristic(RX)]);
+    }).then(function (ch) {
+      if (gen !== b.gen) throw new Error('annullato');
+      if (b.tx) b.tx.removeEventListener('characteristicvaluechanged', b.onVal);
+      b.tx = ch[0]; b.rx = ch[1]; b.wq = Promise.resolve(); b.textBuf = '';
+      b.tx.addEventListener('characteristicvaluechanged', b.onVal);
+      return b.tx.startNotifications();
+    }).then(function () {
+      b.connected = true;
+      b.state = 'collegata';
+      var dt = now() - t0;
+      render(b);
+      return identify(b).then(function () { return dt; });
+    }).catch(function (e) {
+      try { if (b.dev.gatt.connected) b.dev.gatt.disconnect(); } catch (x) { /* niente */ }
+      b.connected = false;
+      b.state = 'non collegata: ' + (e.message || e);
+      render(b);
+      throw e;
+    });
+  }
+
+  function identify(b) {
+    if (b.mode === 'rf') return Promise.resolve();
+    return ask(b, 'I?', 'I,', 2500).then(function (r) {
+      b.mode = 'chk';
+      parseInfo(b, r.s, r.at);
+      return readConn(b).catch(function () {});
+    }, function () {
+      if (b.mode === 'chk') throw new Error('la scheda non risponde a I?');
+      b.mode = 'rf';
+      if (!b.fw) b.fw = 'firmware normale';
+      log(b, 'firmware normale (niente I?): solo collegamenti, ping e stabilità');
+      render(b);
+    });
+  }
+
+  function parseInfo(b, s, at) {
+    var f = s.split(',');   // I,fw,nome,uptime,lfstato,ppm,secs,txmax,ncon
+    var up = +f[3];
+    if (b.lastUptime != null) {
+      var expect = b.lastUptime + (at - b.lastUptimeAt) / 1000;
+      if (up + 5 < expect) { b.reboots++; log(b, '!!! la scheda si è RIAVVIATA (acceso da ' + up + ' s, atteso ' + Math.round(expect) + ' s)'); }
+    }
+    b.lastUptime = up; b.lastUptimeAt = at;
+    b.fw = f[1];
+    b.info = { fw: f[1], up: up, lfState: f[4], ppm: f[5] === 'NA' ? null : +f[5], lfSecs: +f[6], txMax: +f[7], nconn: +f[8] };
+    render(b);
+  }
+
+  function readConn(b) {
+    return ask(b, 'C?', 'C,', 4000).then(function (r) {
+      var f = r.s.split(',');
+      if (f[1] === 'ERR') return null;
+      var num = function (x) { return x === 'NA' ? null : +x; };
+      b.conn = { intv: +f[1] * 1.25, lat: +f[2], to: +f[3] * 10, mtu: +f[4], phyTx: +f[5], phyRx: +f[6], rssi: num(f[9]), txp: num(f[10]), nch: num(f[11]) };
+      if (b.conn.rssi != null) { b.live.rssi = b.conn.rssi; b.live.rssiAt = now(); }
+      render(b);
+      return b.conn;
+    });
+  }
+
+  function readStats(b) {
+    var mark = b.lines.length ? b.lines[b.lines.length - 1] : null;
+    return ask(b, 'X?', 'XE', 6000).then(function () {
+      var i = mark ? b.lines.indexOf(mark) + 1 : 0, x = null, reasons = {}, last = [];
+      for (; i < b.lines.length; i++) {
+        var f = b.lines[i].s.split(',');
+        if (f[0] === 'X') x = { up: +f[1], conn: +f[2], disc: +f[3], fail: +f[4], lastErr: f[5], advErr: +f[6], ntRetry: +f[7], ntErr: +f[8], parUpd: +f[9] };
+        else if (f[0] === 'XR') f.slice(1).forEach(function (p) { var q = p.split(':'); reasons[q[0]] = +q[1]; });
+        else if (f[0] === 'XL') last.push({ t: +f[1], reason: f[2], dur: +f[3] });
+      }
+      if (x) { x.reasons = reasons; x.last = last; }
+      return x;
+    });
+  }
+
+  function onDisconnected(b) {
+    var was = b.connected;
+    b.connected = false; b.rx = null;
+    b.waiters.splice(0).forEach(function (w) { clearTimeout(w.timer); });
+    if (b.manual) return;   // chiuso dalla prova
+    if (was) {
+      log(b, 'collegamento CADUTO');
+      if (b.test) b.test.unexpected++;
+      if (b.soak) { b.soak.disc++; b.soak.discAt = now(); b.soak.events.push(hhmmss() + ' caduto'); }
+    }
+    b.state = was ? 'collegamento caduto, riprovo…' : 'non collegata';
+    render(b);
+    if (b.auto) reconnectLoop(b);
+  }
+
+  function reconnectLoop(b) {
+    if (b.reconnecting) return;
+    b.reconnecting = true;
+    var tries = 0;
+    (function again() {
+      if (!b.auto || b.connected || b.manual) { b.reconnecting = false; return; }
+      tries++;
+      connect(b, 15000).then(function () {
+        b.reconnecting = false;
+        log(b, 'ricollegata' + (tries > 1 ? ' al tentativo ' + tries : ''));
+        afterReconnect(b);
+      }, function () { setTimeout(again, 1500); });
+    })();
+  }
+
+  function afterReconnect(b) {
+    if (b.test && b.test.hbMs) startHeartbeat(b, b.test.hbMs).catch(function () {});   // caduta durante l'heartbeat della prova
+    if (b.soak) {
+      var s = b.soak;
+      if (s.discAt) { s.reconn.push(now() - s.discAt); s.discAt = 0; }
+      startHeartbeat(b, s.hbMs).catch(function () {});
+      if (b.mode === 'chk') {
+        readStats(b).then(function (x) {
+          if (x && x.last.length) { var d = x.last[0]; s.events.push('motivo dato dalla scheda: ' + d.reason + ' dopo ' + d.dur + ' s'); log(b, 'motivo del distacco: ' + d.reason + ' (' + reasonTxt(d.reason) + ')'); }
+        }).catch(function () {});
+      }
+    }
+    if (b.longTo) setTimeout(function () { applyTimeout(b, true, true); }, 7000);   // dopo l'aggiornamento automatico della scheda (5 s)
+  }
+
+  function reasonTxt(r) {
+    return { '08': 'timeout di supervisione', '13': 'chiuso dal telefono', '16': 'chiuso dalla scheda', '22': 'timeout link layer',
+      '3e': 'collegamento non stabilito', '28': 'istante non valido', '3d': 'errore MIC', '1f': 'errore non specificato' }[r] || 'codice ' + r;
+  }
+
+  function applyTimeout(b, long, quiet) {
+    if (b.mode !== 'chk' || !b.connected) return Promise.resolve();
+    var cmd = long ? 'K,24,40,0,400' : 'K,24,40,0,42';
+    return ask(b, cmd, 'K,', 4000).then(function (r) {
+      if (!quiet) log(b, (long ? 'timeout 4 s' : 'timeout 0,42 s') + ': ' + r.s);
+      return sleep(2500).then(function () { return readConn(b); });
+    }).catch(function (e) { log(b, 'timeout: ' + e.message); });
+  }
+
+  // ------------------------------------------------------------------ prova completa
+  function step(b, name, frac) { b.test.step = name; b.test.frac = frac; render(b); }
+
+  function pingSeries(b, n, every) {
+    var rtt = [], lost = 0, i = 0;
+    function one() {
+      if (i >= n || !b.test) return Promise.resolve();
+      i++;
+      var t0 = now(), id = i;
+      var p = b.mode === 'chk' ? ask(b, 'P,' + id, 'P,' + id + ',', 2000) : ask(b, 'ping', 'pong', 2000);
+      return p.then(function (r) { rtt.push(r.at - t0); }, function () { lost++; })
+        .then(function () { step(b, 'Ping ' + i + '/' + n, 0.25 + 0.15 * i / n); return every ? sleep(every) : null; }).then(one);
+    }
+    return one().then(function () { return { n: n, lost: lost, p50: median(rtt), p95: pct(rtt, 0.95), max: rtt.length ? Math.max.apply(null, rtt) : null }; });
+  }
+
+  function heartbeatRun(b, ms, durMs, onTick) {
+    // pacchetti 0x02 ogni ms; ritardo = arrivo - ora della scheda, rispetto al minimo
+    var st = { n: 0, missing: 0, gaps: 0, maxGap: 0, dmin: Infinity, ds: [], rssi: [], last: null, lastSeq: null, blkMax: 0 };
+    b.onBin = function (p) {
+      if (p.type !== 2) return;
+      st.n++;
+      if (p.seq === 1) { st.lastSeq = null; st.last = null; }   // collegamento nuovo: la scheda riparte da 1
+      if (st.lastSeq != null && p.seq !== ((st.lastSeq + 1) & 0xffff)) st.missing += ((p.seq - st.lastSeq - 1) & 0xffff);
+      st.lastSeq = p.seq;
+      if (st.last != null) { var g = p.at - st.last; if (g > st.maxGap) st.maxGap = g; if (g > 300) st.gaps++; }
+      st.last = p.at;
+      var d = p.at - p.bt;
+      if (d < st.dmin) st.dmin = d;
+      st.ds.push(d);
+      if (p.rssi !== 127) st.rssi.push(p.rssi);
+      if (p.blk > st.blkMax) st.blkMax = p.blk;
+    };
+    if (b.test) b.test.hbMs = ms;
+    return startHeartbeat(b, ms).then(function () {
+      var t0 = now();
+      return new Promise(function (res) {
+        (function tick() {
+          var el = now() - t0;
+          if (!b.test || el >= durMs) { res(); return; }
+          if (onTick) onTick(el / durMs);
+          setTimeout(tick, 500);
+        })();
+      });
+    }).then(function () { if (b.test) b.test.hbMs = 0; return send(b, 'H,0').catch(function () {}); }).then(function () {
+      b.onBin = null;
+      var exc = st.ds.map(function (d) { return d - st.dmin; });
+      return { n: st.n, missing: st.missing, gaps: st.gaps, maxGap: st.maxGap, excP95: pct(exc, 0.95), excMax: exc.length ? Math.max.apply(null, exc) : null,
+        rssiMed: median(st.rssi), rssiMin: st.rssi.length ? Math.min.apply(null, st.rssi) : null, rssiMax: st.rssi.length ? Math.max.apply(null, st.rssi) : null, blkMax: st.blkMax };
+    });
+  }
+
+  function startHeartbeat(b, ms) { return ask(b, 'H,' + ms, 'H,OK', 4000); }
+
+  function streamDown(b, n) {
+    var st = { n: 0, gaps: 0, first: 0, last: 0, lastSeq: 0 };
+    b.onBin = function (p) {
+      if (p.type !== 1) return;
+      if (!st.n) st.first = p.at;
+      st.n++; st.last = p.at;
+      if (p.seq !== st.lastSeq + 1) st.gaps++;
+      st.lastSeq = p.seq;
+      if (st.n % 25 === 0) step(b, 'Flusso verso il telefono ' + st.n + '/' + n, 0.40 + 0.12 * st.n / n);
+    };
+    var end = waitLine(b, function (l) { return l.indexOf('SE,') === 0; }, 90000, 'fine flusso');
+    return send(b, 'S,' + n + ',0').then(function () { return end; }, function (e) { end.catch(function () {}); throw e; }).then(function (r) {
+      b.onBin = null;
+      var f = r.s.split(',');   // SE,inviati,durata,blocco max,errori
+      var dur = (st.last - st.first) / 1000;
+      return { sent: +f[1], rx: st.n, lost: (+f[1]) - st.n, gaps: st.gaps, kBs: dur > 0 ? st.n * 20 / 1024 / dur : null, blkMax: +f[3], err: +f[4] };
+    }, function (e) { b.onBin = null; throw e; });
+  }
+
+  function streamUp(b, n) {
+    var pkt = new Uint8Array(20), dv = new DataView(pkt.buffer), t0, i = 0;
+    pkt.fill(0x5a); pkt[0] = 3;
+    return ask(b, 'U0', 'U0,OK', 4000).then(function () {
+      t0 = now();
+      return new Promise(function (res, rej) {
+        (function next() {
+          if (i >= n || !b.test) { res(); return; }
+          dv.setUint32(1, i, true); i++;
+          write(b, pkt.slice()).then(function () {
+            if (i % 25 === 0) step(b, 'Flusso dal telefono ' + i + '/' + n, 0.52 + 0.12 * i / n);
+            next();
+          }, rej);
+        })();
+      });
+    }).then(function () {
+      var dur = (now() - t0) / 1000;
+      return sleep(600).then(function () { return ask(b, 'U?', 'U,', 4000); }).then(function (r) {
+        var f = r.s.split(',');
+        return { sent: n, rx: +f[1], lost: n - (+f[1]), gaps: +f[2], kBs: dur > 0 ? n * 20 / 1024 / dur : null };
+      });
+    });
+  }
+
+  function reconnectCycles(b, n) {
+    var times = [], fails = 0, i = 0;
+    b.manual = true;
+    function one() {
+      if (i >= n || !b.test) return Promise.resolve();
+      i++;
+      step(b, 'Collegamento ' + i + '/' + n, 0.02 + 0.2 * i / n);
+      try { b.dev.gatt.disconnect(); } catch (e) { /* niente */ }
+      b.connected = false;
+      return sleep(1500).then(function () { return connect(b, 15000); }).then(function (dt) { times.push(dt); log(b, 'collegata in ' + fmt(dt / 1000, 1) + ' s'); },
+        function (e) {
+          fails++; log(b, 'collegamento fallito: ' + e.message);
+          return sleep(1000).then(function () { return connect(b, 15000).catch(function () {}); });
+        }).then(one);
+    }
+    return one().then(function () {
+      b.manual = false;
+      if (!b.connected) return connect(b, 20000).catch(function () {}).then(function () { return { tries: n, fails: fails, med: median(times), max: times.length ? Math.max.apply(null, times) : null }; });
+      return { tries: n, fails: fails, med: median(times), max: times.length ? Math.max.apply(null, times) : null };
+    }, function (e) { b.manual = false; throw e; });
+  }
+
+  function runTest(b) {
+    if (b.test || b.soak) return Promise.resolve();
+    b.test = { step: 'In coda…', frac: 0, unexpected: 0 };
+    render(b);
+    keepAwake(true);
+    var res = { kind: 'Test completo', board: b.name, fw: '', at: new Date().toISOString(), m: {} };
+    var x0 = null;
+    var p = testQueue.then(function () {
+      if (!b.connected) return connect(b, 20000);
+    }).then(function () {
+      if (b.mode === 'chk') return readStats(b).then(function (x) { x0 = x; });
+    }).then(function () { return reconnectCycles(b, 5); }).then(function (r) {
+      res.m.conn = r;
+      if (!b.connected) throw new Error('la scheda non si ricollega');
+      step(b, 'Ping', 0.25);
+      return pingSeries(b, 100, 0);
+    }).then(function (r) {
+      res.m.ping = r;
+      if (b.mode !== 'chk') return null;
+      step(b, 'Flusso verso il telefono', 0.40);
+      return streamDown(b, 500).then(function (r2) { res.m.down = r2; step(b, 'Flusso dal telefono', 0.52); return streamUp(b, 500); })
+        .then(function (r3) { res.m.up = r3; });
+    }).then(function () {
+      step(b, 'Heartbeat 60 s', 0.64);
+      if (b.mode === 'chk') return heartbeatRun(b, 50, 60000, function (f) { step(b, 'Heartbeat 60 s', 0.64 + 0.32 * f); }).then(function (r) { res.m.hb = r; });
+      return pingSeries(b, 200, 250).then(function (r) { res.m.ping60 = r; });
+    }).then(function () {
+      if (b.mode !== 'chk') return null;
+      step(b, 'Contatori della scheda', 0.97);
+      return readConn(b).catch(function () {}).then(function () { return ask(b, 'I?', 'I,', 3000); }).then(function (r) { parseInfo(b, r.s, r.at); return readStats(b); }).then(function (x1) {
+        var extra = {}, n = 0;
+        if (x0 && x1) Object.keys(x1.reasons).forEach(function (k) {
+          var d = x1.reasons[k] - (x0.reasons[k] || 0);
+          if (d > 0 && k !== '13' && k !== '16') { extra[k] = d; n += d; }
+        });
+        // lo stesso distacco lo vedono telefono e scheda: si prende il conto piu' alto, non la somma
+        res.m.disc = { n: Math.max(n, b.test.unexpected), reasons: extra, fails: x1 && x0 ? x1.fail - x0.fail : 0, ntErr: x1 && x0 ? x1.ntErr - x0.ntErr : 0 };
+      });
+    }).then(function () {
+      if (!res.m.disc) res.m.disc = { n: b.test.unexpected, reasons: {} };
+      finishResult(b, res);
+    }).catch(function (e) {
+      log(b, 'prova interrotta: ' + e.message);
+      res.error = e.message;
+      if (!res.m.disc) res.m.disc = { n: b.test ? b.test.unexpected : 0, reasons: {} };
+      finishResult(b, res);
+    }).then(function () {
+      b.test = null; b.onBin = null; b.manual = false;
+      if (b.connected && b.mode === 'chk') send(b, 'H,0').catch(function () {});
+      render(b); keepAwake(false);
+      if (b.auto && !b.connected) reconnectLoop(b);
+    });
+    testQueue = p;
+    return p;
+  }
+
+  function finishResult(b, res) {
+    res.fw = b.fw;
+    if (b.info) { res.m.lf = { state: b.info.lfState, ppm: b.info.ppm, secs: b.info.lfSecs }; }
+    if (b.conn) res.m.link = { intv: b.conn.intv, to: b.conn.to, nch: b.conn.nch, txp: b.conn.txp, rssi: b.conn.rssi };
+    res.m.reboots = b.reboots;
+    res.grade = gradeResult(res).all;
+    var all = loadResults(); all.push(res); saveResults(all);
+    b.grade = res.grade;
+    b.lastRes = res;
+    log(b, res.kind + ' finito: ' + GRADE_TXT[res.grade]);
+    renderTable(); render(b);
+  }
+
+  // ------------------------------------------------------------------ stabilita'
+  function startSoak(b, minutes) {
+    if (b.test || b.soak) return;
+    var hbMs = b.mode === 'chk' ? 200 : 0;
+    var s = b.soak = { t0: now(), minutes: minutes, hbMs: hbMs, disc: 0, discAt: 0, reconn: [], events: [], n: 0, missing: 0, gaps: 0, stalls: 0, maxGap: 0,
+      dmin: Infinity, ds: [], rssi: [], last: null, lastSeq: null, pings: [], pingLost: 0, x0: null };
+    keepAwake(true);
+    log(b, 'stabilità: inizio' + (minutes ? ' (' + minutes + ' min)' : ''));
+    if (b.mode === 'chk') {
+      readStats(b).then(function (x) { s.x0 = x; }).catch(function () {});
+      b.onBin = function (p) {
+        if (p.type !== 2 || b.soak !== s) return;
+        s.n++;
+        if (p.seq === 1) { s.lastSeq = null; s.last = null; }   // collegamento nuovo: la scheda riparte da 1
+        if (s.lastSeq != null && p.seq !== ((s.lastSeq + 1) & 0xffff)) s.missing += ((p.seq - s.lastSeq - 1) & 0xffff);
+        s.lastSeq = p.seq;
+        if (s.last != null) {
+          var g = p.at - s.last;
+          if (g > s.maxGap) s.maxGap = g;
+          if (g > 300) s.gaps++;
+          if (g > 1000) { s.stalls++; s.events.push(hhmmss() + ' buco di ' + fmt(g / 1000, 1) + ' s'); }
+        }
+        s.last = p.at;
+        var d = p.at - p.bt;
+        if (d < s.dmin) s.dmin = d;
+        if (s.ds.length < 40000) s.ds.push(d);
+        if (p.rssi !== 127) { s.rssi.push(p.rssi); if (s.rssi.length % 25 === 0) { b.spark.push(p.rssi); if (b.spark.length > 300) b.spark.shift(); } }
+      };
+      startHeartbeat(b, hbMs).catch(function (e) { log(b, 'heartbeat: ' + e.message); });
+    } else {
+      (function pinger() {   // firmware normale: un ping al secondo
+        if (b.soak !== s) return;
+        if (b.connected) {
+          var t0 = now();
+          ask(b, 'ping', 'pong', 3000).then(function (r) { s.pings.push(r.at - t0); }, function () { s.pingLost++; });
+        }
+        setTimeout(pinger, 1000);
+      })();
+    }
+    s.timer = setInterval(function () {
+      if (b.soak !== s) { clearInterval(s.timer); return; }
+      if (s.minutes && now() - s.t0 >= s.minutes * 60000) stopSoak(b);
+      else render(b);
+    }, 1000);
+    render(b);
+  }
+
+  function soakMetrics(s) {
+    var exc = s.ds.map(function (d) { return d - s.dmin; });
+    return { min: (now() - s.t0) / 60000, disc: s.disc, reconnMed: median(s.reconn), n: s.n, missing: s.missing, gaps: s.gaps, stalls: s.stalls, maxGap: s.maxGap,
+      excP95: pct(exc, 0.95), excMax: exc.length ? Math.max.apply(null, exc) : null, rssiMed: median(s.rssi), rssiMin: s.rssi.length ? Math.min.apply(null, s.rssi) : null,
+      pingP95: pct(s.pings, 0.95), pingLost: s.pingLost };
+  }
+
+  function stopSoak(b) {
+    var s = b.soak;
+    if (!s) return;
+    clearInterval(s.timer);
+    var m = soakMetrics(s);
+    b.soak = null; b.onBin = null;
+    var res = { kind: 'Stabilità', board: b.name, fw: b.fw, at: new Date().toISOString(), m: { soak: m, events: s.events.slice(-30) } };
+    var done = function (x1) {
+      var extra = {};
+      if (s.x0 && x1) Object.keys(x1.reasons).forEach(function (k) { var d = x1.reasons[k] - (s.x0.reasons[k] || 0); if (d > 0 && k !== '13' && k !== '16') extra[k] = d; });
+      res.m.disc = { n: m.disc, reasons: extra };
+      finishResult(b, res);
+      keepAwake(false);
+    };
+    if (b.connected && b.mode === 'chk') {
+      send(b, 'H,0').catch(function () {});
+      ask(b, 'I?', 'I,', 3000).then(function (r) { parseInfo(b, r.s, r.at); }).catch(function () {})
+        .then(function () { return readStats(b); }).then(done, function () { done(null); });
+    } else done(null);
+  }
+
+  // ------------------------------------------------------------------ voti dei risultati
+  function gradeResult(r, rssiRef) {
+    var m = r.m, g = {};
+    if (m.conn) g.conn = m.conn.fails === 0 ? g3(m.conn.med, 2500, 5000) : m.conn.fails === 1 ? 1 : 2;
+    if (m.ping) g.ping = m.ping.lost > 0 ? 2 : Math.max(g3(m.ping.p95, 200, 400), m.ping.max > 1000 ? 1 : 0);
+    if (m.ping60) g.ping60 = m.ping60.lost > 0 ? 2 : g3(m.ping60.p95, 200, 400);
+    if (m.down) g.down = (m.down.lost > 0 || m.down.err > 0) ? 2 : g3(m.down.blkMax, 300, 1000);
+    if (m.up) g.up = m.up.lost > 0 ? 2 : 0;
+    if (m.hb) {
+      g.hb = m.hb.missing > 0 ? 2 : Math.max(g3(m.hb.gaps, 0, 2), g3(m.hb.excMax, 250, 400));
+      g.rssi = g3(m.hb.rssiMed, -70, -82, true);
+    }
+    if (m.soak) {
+      var sk = m.soak;
+      g.soak = sk.disc > 0 ? 2 : Math.max(sk.stalls > 0 ? 1 : 0, g3(sk.excMax, 250, 400), sk.pingLost > 0 ? 1 : 0);
+      if (sk.rssiMed != null) g.rssi = g3(sk.rssiMed, -70, -82, true);
+    }
+    var rs = m.hb ? m.hb.rssiMed : m.soak ? m.soak.rssiMed : null;
+    if (rssiRef != null && rs != null) g.rssiDelta = g3(rssiRef - rs, 7.9, 14.9);
+    if (m.lf) g.lf = m.lf.state === 'ok' && m.lf.ppm != null ? g3(Math.abs(m.lf.ppm), 30, 100) : (m.lf.state === 'noclk' ? 2 : -1);
+    if (m.disc) g.disc = m.disc.n > 0 ? 2 : 0;
+    if (m.reboots) g.reboot = 2;
+    if (r.error) g.err = 2;
+    var list = Object.keys(g).map(function (k) { return g[k]; });
+    g.all = worst(list);
+    return g;
+  }
+
+  // ------------------------------------------------------------------ disegno delle schede
+  function addCard(b) {
+    var d = document.createElement('div');
+    d.className = 'card';
+    d.innerHTML = '<div class="head"><span class="dot"></span><span class="name"></span><span class="fw"></span><span class="state"></span><span class="grade gn">–</span></div>' +
+      '<div class="live"></div><div class="prog"><div></div></div><div class="step"></div>' +
+      '<div class="btns" style="margin-top:6px"><button class="main b-test">Test completo</button>' +
+      '<select class="b-min"><option value="0">Stabilità senza fine</option><option value="10">Stabilità 10 min</option><option value="30">Stabilità 30 min</option><option value="60">Stabilità 60 min</option></select>' +
+      '<button class="b-soak">Avvia stabilità</button><button class="b-to">Timeout 4 s</button><button class="b-x">Contatori</button><button class="b-rm">Togli</button></div>' +
+      '<canvas class="spark"></canvas><details><summary>Registro</summary><div class="log"></div></details>';
+    $('cards').appendChild(d);
+    b.el = d;
+    d.querySelector('.b-test').onclick = function () { runTest(b); };
+    d.querySelector('.b-soak').onclick = function () { if (b.soak) stopSoak(b); else startSoak(b, +d.querySelector('.b-min').value); };
+    d.querySelector('.b-to').onclick = function () { b.longTo = !b.longTo; applyTimeout(b, b.longTo); render(b); };
+    d.querySelector('.b-x').onclick = function () {
+      if (b.mode !== 'chk') { toast('Solo col firmware VmsBTCheck'); return; }
+      readStats(b).then(function (x) {
+        if (!x) return;
+        var rs = Object.keys(x.reasons).map(function (k) { return k + ' ' + reasonTxt(k) + ': ' + x.reasons[k]; }).join(', ') || 'nessuno';
+        log(b, 'contatori dall\'accensione (' + x.up + ' s): collegamenti ' + x.conn + ', distacchi ' + x.disc + ' (' + rs + '), collegamenti falliti ' + x.fail +
+          ', attese buffer ' + x.ntRetry + ', notifiche perse ' + x.ntErr + ', cambi parametri ' + x.parUpd);
+        x.last.forEach(function (l) { log(b, '   distacco a ' + l.t + ' s: ' + l.reason + ' ' + reasonTxt(l.reason) + ', dopo ' + l.dur + ' s di collegamento'); });
+        d.querySelector('details').open = true;
+      }).catch(function (e) { toast(e.message); });
+    };
+    d.querySelector('.b-rm').onclick = function () {
+      if (busy(b) && !confirm('Prova in corso su ' + b.name + ': la interrompo?')) return;
+      if (b.soak) stopSoak(b);
+      b.test = null; b.auto = false; b.manual = true;
+      try { b.dev.removeEventListener('gattserverdisconnected', b.onDisc); if (b.dev.gatt.connected) b.dev.gatt.disconnect(); } catch (e) { /* niente */ }
+      boards.splice(boards.indexOf(b), 1); d.remove();
+    };
+    render(b);
+  }
+
+  function kv(k, v, g) { return '<div class="kv ' + (g == null || g < 0 ? '' : 'g' + g) + '"><div class="k">' + esc(k) + '</div><div class="v">' + v + '</div></div>'; }
+
+  function render(b) {
+    var d = b.el;
+    if (!d) return;
+    d.querySelector('.dot').className = 'dot ' + (b.connected ? 'k2' : (b.reconnecting || /collegamento…/.test(b.state || '')) ? 'k1' : '');
+    d.querySelector('.name').textContent = b.name;
+    d.querySelector('.fw').textContent = b.fw || '';
+    d.querySelector('.state').textContent = b.state || '';
+    var gr = d.querySelector('.grade');
+    gr.className = 'grade ' + gcls(b.grade); gr.textContent = GRADE_TXT[b.grade];
+    d.className = 'card' + (b.grade >= 0 ? ' g' + b.grade : '');
+    var h = '';
+    var rssiAge = now() - b.live.rssiAt;
+    h += kv('RSSI', b.live.rssi != null && rssiAge < 15000 ? b.live.rssi + ' dBm' : '–', b.live.rssi != null && rssiAge < 15000 ? g3(b.live.rssi, -70, -82, true) : -1);
+    if (b.info) {
+      h += kv('Quarzo lento', b.info.ppm != null ? (b.info.ppm > 0 ? '+' : '') + fmt(b.info.ppm, 1) + ' ppm' : (b.info.lfState === 'noclk' ? 'fermo' : 'n.d.'),
+        b.info.ppm != null ? g3(Math.abs(b.info.ppm), 30, 100) : (b.info.lfState === 'noclk' ? 2 : -1));
+      h += kv('Accesa da', fmtDur(b.info.up + (b.lastUptimeAt ? (now() - b.lastUptimeAt) / 1000 : 0)), b.reboots ? 2 : -1);
+    }
+    if (b.conn) {
+      h += kv('Intervallo', fmt(b.conn.intv, 1) + ' ms', -1);
+      h += kv('Timeout', fmt(b.conn.to / 1000, 2) + ' s', -1);
+      if (b.conn.nch != null) h += kv('Canali usati', b.conn.nch + '/37', b.conn.nch < 20 ? 1 : -1);
+      if (b.conn.txp != null) h += kv('Potenza TX', b.conn.txp + ' dBm', -1);
+    }
+    if (b.soak) {
+      var m = soakMetrics(b.soak);
+      h += kv('Stabilità', fmtDur(m.min * 60) + (b.soak.minutes ? ' / ' + b.soak.minutes + ' min' : ''), -1);
+      h += kv('Distacchi', m.disc, m.disc ? 2 : 0);
+      if (b.mode === 'chk') {
+        h += kv('Buchi > 0,3 s', m.gaps, g3(m.gaps, 0, 2));
+        h += kv('Buco max', fmt(m.maxGap, 0) + ' ms', g3(m.maxGap, 400, 1000));
+        h += kv('Ritardo max', fmt(m.excMax, 0) + ' ms', g3(m.excMax, 250, 400));
+      } else {
+        h += kv('Ping p95', fmt(m.pingP95, 0) + ' ms', g3(m.pingP95, 200, 400));
+        h += kv('Ping persi', m.pingLost, m.pingLost ? 2 : 0);
+      }
+    }
+    if (b.lastRes && !b.soak && !b.test) h += resultKvs(b.lastRes);
+    d.querySelector('.live').innerHTML = h;
+    var running = !!b.test;
+    d.querySelector('.prog').style.display = running ? 'block' : 'none';
+    d.querySelector('.prog>div').style.width = running ? Math.round(100 * (b.test.frac || 0)) + '%' : '0';
+    d.querySelector('.step').textContent = running ? b.test.step : '';
+    d.querySelector('.b-test').disabled = running || !!b.soak;
+    var sb = d.querySelector('.b-soak');
+    sb.textContent = b.soak ? 'Ferma stabilità' : 'Avvia stabilità';
+    sb.className = 'b-soak' + (b.soak ? ' run' : '');
+    sb.disabled = running;
+    d.querySelector('.b-min').disabled = !!b.soak || running;
+    var tb = d.querySelector('.b-to');
+    tb.textContent = b.longTo ? 'Timeout 4 s: SÌ' : 'Timeout 4 s';
+    tb.className = 'b-to' + (b.longTo ? ' run' : '');
+    tb.disabled = b.mode !== 'chk' || running;
+    d.querySelector('.b-x').disabled = b.mode !== 'chk' || running;
+    drawSpark(b);
+  }
+
+  function resultKvs(r) {
+    var m = r.m, g = gradeResult(r), h = '';
+    if (m.conn) h += kv('Collegamenti', (m.conn.tries - m.conn.fails) + '/' + m.conn.tries + ' · ' + fmt(m.conn.med / 1000, 1) + ' s', g.conn);
+    if (m.ping) h += kv('Ping p50/p95', fmt(m.ping.p50) + '/' + fmt(m.ping.p95) + ' ms', g.ping);
+    if (m.down) h += kv('Giù kB/s · blocco', fmt(m.down.kBs, 1) + ' · ' + fmt(m.down.blkMax) + ' ms', g.down);
+    if (m.up) h += kv('Su kB/s · persi', fmt(m.up.kBs, 1) + ' · ' + m.up.lost, g.up);
+    if (m.hb) h += kv('Buchi · ritardo max', m.hb.gaps + ' · ' + fmt(m.hb.excMax) + ' ms', g.hb);
+    if (m.hb) h += kv('RSSI med (min)', fmt(m.hb.rssiMed) + ' (' + fmt(m.hb.rssiMin) + ')', g.rssi);
+    if (m.disc) h += kv('Distacchi', m.disc.n + (Object.keys(m.disc.reasons).length ? ' (' + Object.keys(m.disc.reasons).join(' ') + ')' : ''), g.disc);
+    return h;
+  }
+
+  function fmtDur(s) {
+    s = Math.max(0, Math.round(s));
+    var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+    return (h ? h + 'h ' : '') + (h || m ? m + 'm ' : '') + x + 's';
+  }
+
+  function drawSpark(b) {
+    var c = b.el.querySelector('canvas.spark');
+    if (!b.spark.length) { c.style.display = 'none'; return; }
+    c.style.display = 'block';
+    var w = c.clientWidth || 300, h = 46, r = window.devicePixelRatio || 1;
+    if (c.width !== Math.round(w * r)) { c.width = Math.round(w * r); c.height = Math.round(h * r); }
+    var x = c.getContext('2d');
+    x.setTransform(r, 0, 0, r, 0, 0);
+    x.clearRect(0, 0, w, h);
+    var lo = -100, hi = -30;
+    x.strokeStyle = '#1f3a5f'; x.beginPath();
+    [-70, -82].forEach(function (v) { var y = h - (v - lo) / (hi - lo) * h; x.moveTo(0, y); x.lineTo(w, y); });
+    x.stroke();
+    x.strokeStyle = '#4dabf7'; x.lineWidth = 1.5; x.beginPath();
+    b.spark.forEach(function (v, i) {
+      var px = b.spark.length > 1 ? i / (b.spark.length - 1) * w : w, py = h - (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo) * h;
+      if (i) x.lineTo(px, py); else x.moveTo(px, py);
+    });
+    x.stroke();
+    x.fillStyle = '#8aaac8'; x.font = '11px system-ui'; x.fillText('RSSI ' + b.spark[b.spark.length - 1] + ' dBm', 6, 12);
+  }
+
+  setInterval(function () { boards.forEach(function (b) { if (!b.soak && !b.test) render(b); }); }, 5000);
+
+  // ------------------------------------------------------------------ risultati
+  function loadResults() { try { return JSON.parse(localStorage.getItem(STORE) || '[]'); } catch (e) { return []; } }
+  function saveResults(a) { try { localStorage.setItem(STORE, JSON.stringify(a)); } catch (e) { /* niente */ } }
+
+  function rowsFor(all) {
+    if (!$('onlyLast').checked) return all.slice().reverse();
+    var seen = {}, out = [];
+    all.slice().reverse().forEach(function (r) { var k = r.board + '|' + r.kind; if (!seen[k]) { seen[k] = 1; out.push(r); } });
+    return out;
+  }
+
+  function rssiOf(r) { return r.m.hb ? r.m.hb.rssiMed : r.m.soak ? r.m.soak.rssiMed : null; }
+
+  var COLS = [
+    ['Voto', function (r, g) { return [GRADE_TXT[g.all], g.all]; }],
+    ['Scheda', function (r) { return [r.board]; }],
+    ['Firmware', function (r) { return [r.fw]; }],
+    ['Quando', function (r) { var d = new Date(r.at); return [d.toLocaleDateString('it-IT') + ' ' + d.toTimeString().slice(0, 5)]; }],
+    ['Tipo', function (r) { return [r.kind + (r.m.soak ? ' ' + fmt(r.m.soak.min, 0) + ' min' : '')]; }],
+    ['RSSI med', function (r, g) { var v = rssiOf(r); return [v == null ? '–' : v + ' dBm', g.rssi]; }],
+    ['Δ mediana', function (r, g, ref) { var v = rssiOf(r); return [v == null || ref == null ? '–' : (v - ref > 0 ? '+' : '') + fmt(v - ref, 0) + ' dB', g.rssiDelta]; }],
+    ['Quarzo lento', function (r, g) { var l = r.m.lf; return [!l ? '–' : l.ppm != null ? fmt(l.ppm, 1) + ' ppm' : l.state, g.lf]; }],
+    ['Collegamenti', function (r, g) { var c = r.m.conn; return [c ? (c.tries - c.fails) + '/' + c.tries + ', ' + fmt(c.med / 1000, 1) + ' s (max ' + fmt(c.max / 1000, 1) + ')' : '–', g.conn]; }],
+    ['Ping p50/p95/max', function (r, g) { var p = r.m.ping || r.m.ping60; return [p ? fmt(p.p50) + '/' + fmt(p.p95) + '/' + fmt(p.max) + ' ms' + (p.lost ? ', persi ' + p.lost : '') : '–', r.m.ping ? g.ping : g.ping60]; }],
+    ['Giù kB/s, blocco max', function (r, g) { var x = r.m.down; return [x ? fmt(x.kBs, 1) + ', ' + fmt(x.blkMax) + ' ms' + (x.lost ? ', persi ' + x.lost : '') : '–', g.down]; }],
+    ['Su kB/s, persi', function (r, g) { var x = r.m.up; return [x ? fmt(x.kBs, 1) + ', ' + x.lost : '–', g.up]; }],
+    ['Buchi >0,3 s / ritardo max', function (r, g) { var x = r.m.hb || r.m.soak; return [x && x.excMax != null ? x.gaps + ' / ' + fmt(x.excMax) + ' ms' : '–', r.m.hb ? g.hb : g.soak]; }],
+    ['Distacchi (motivi)', function (r, g) { var x = r.m.disc; return [x ? x.n + (Object.keys(x.reasons || {}).length ? ' (' + Object.keys(x.reasons).map(function (k) { return k + '×' + x.reasons[k]; }).join(' ') + ')' : '') : '–', g.disc]; }],
+    ['Canali, timeout', function (r) { var l = r.m.link; return [l ? (l.nch != null ? l.nch + '/37' : '–') + ', ' + fmt(l.to / 1000, 2) + ' s' : '–']; }],
+    ['Note', function (r) { return [(r.m.reboots ? 'RIAVVIATA ' : '') + (r.error ? 'errore: ' + r.error : '')]; }]
+  ];
+
+  function rssiRef(all) {
+    var last = {};
+    all.forEach(function (r) { var v = rssiOf(r); if (v != null) last[r.board] = v; });
+    var vs = Object.keys(last).map(function (k) { return last[k]; });
+    return vs.length >= 3 ? median(vs) : null;   // mediana con almeno 3 schede
+  }
+
+  function renderTable() {
+    var all = loadResults(), ref = rssiRef(all);
+    var h = '<tr>' + COLS.map(function (c) { return '<th>' + esc(c[0]) + '</th>'; }).join('') + '</tr>';
+    rowsFor(all).forEach(function (r) {
+      var g = gradeResult(r, ref);
+      h += '<tr>' + COLS.map(function (c) { var v = c[1](r, g, ref); return '<td class="' + (v[1] == null || v[1] < 0 ? '' : 'g' + v[1]) + '">' + esc(v[0]) + '</td>'; }).join('') + '</tr>';
+    });
+    if (!all.length) h += '<tr><td colspan="' + COLS.length + '" style="color:var(--mut)">Nessun risultato ancora.</td></tr>';
+    $('res').innerHTML = h;
+  }
+
+  $('onlyLast').onchange = renderTable;
+  $('clear').onclick = function () { if (confirm('Cancello tutti i risultati salvati in questo browser?')) { saveResults([]); renderTable(); } };
+  $('csv').onclick = function () {
+    var all = loadResults(), ref = rssiRef(all);
+    var lines = [COLS.map(function (c) { return c[0]; }).join(';')];
+    all.forEach(function (r) { var g = gradeResult(r, ref); lines.push(COLS.map(function (c) { return '"' + String(c[1](r, g, ref)[0]).replace(/"/g, '""') + '"'; }).join(';')); });
+    var blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'vms_bt_check_' + new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '') + '.csv';
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+  };
+
+  // ------------------------------------------------------------------ aggiunta schede
+  $('add').onclick = function () {
+    if (!navigator.bluetooth) { toast('Web Bluetooth non disponibile'); return; }
+    navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'VmsBT_' }, { namePrefix: 'VmsRF' }], optionalServices: [NUS] }).then(function (dev) {
+      if (boards.some(function (o) { return o.id === dev.id; })) { toast((dev.name || 'scheda') + ' è già in elenco'); return; }
+      var b = newBoard(dev);
+      boards.push(b);
+      addCard(b);
+      log(b, 'aggiunta');
+      connect(b, 20000).then(function (dt) { log(b, 'collegata in ' + fmt(dt / 1000, 1) + ' s'); }, function (e) { log(b, e.message); if (b.auto) reconnectLoop(b); });
+    }).catch(function (e) { if (e && e.name !== 'NotFoundError') toast(e.message || String(e)); });
+  };
+  $('all').onclick = function () {
+    var todo = boards.filter(function (b) { return !busy(b); });
+    if (!todo.length) { toast('Aggiungi prima le schede'); return; }
+    todo.forEach(function (b) { runTest(b); });   // in coda: una alla volta
+  };
+
+  renderTable();
+})();
+</script>
+</body>
+</html>
