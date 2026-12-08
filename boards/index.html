@@ -191,10 +191,26 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
     <button id="thOpen" class="setlink"></button>
     <p class="setnote" id="thOpenNote"></p>
   </div>
+  <div class="setcard">
+    <button id="dgOpen" class="setlink"></button>
+    <p class="setnote" id="dgOpenNote"></p>
+  </div>
   <div class="setcard"><h3 id="helpTitle"></h3><div class="helptxt" id="helpTxt"></div></div>
 </div>
 
 <!-- soglie (11/11/2026): lette dalla scheda con P?, ritoccate qui, mandate con P:<nome>=<valore> -->
+<div id="dgPage" class="setpage" hidden style="z-index:21">
+  <div class="setbar"><button id="dgBack"></button><h2 id="dgTitle"></h2></div>
+  <div class="setcard">
+    <div class="thcars" id="dgCars"></div>
+    <div class="thbtns"><button id="dgStart" class="go"></button><button id="dgStop"></button><button id="dgSelf"></button><button id="dgSave"></button></div>
+    <p class="thmsg" id="dgMsg"></p>
+  </div>
+  <div class="setcard"><div class="thgrp" id="dgFlowTitle"></div><div id="dgFlow"></div></div>
+  <div class="setcard"><div class="thgrp" id="dgCandTitle"></div><div id="dgCand" style="overflow:auto"></div></div>
+  <div class="setcard"><p class="setnote" id="dgNote" style="margin:0;white-space:pre-line"></p></div>
+</div>
+
 <div id="thPage" class="setpage" hidden>
   <div class="setbar"><button id="thBack"></button><h2 id="thTitle"></h2></div>
   <div class="setcard">
@@ -995,6 +1011,7 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
     s.textBuf = parts.pop().slice(s.parAt ? -3000 : -300);   // la riga P delle soglie e' lunga ~600 caratteri
     parts.forEach(function (raw) {
       var line = raw.replace(/[\0\r]/g, '').trim();
+      dgLine(s, line);
       if (s.dmgView && line.indexOf('EVT,') === 0) gotEvt(s, line);
       if (s.calAt && line.indexOf('CAL:END') === 0) calDone(s, true);
       if (s.parAt && line.indexOf('P,') === 0) gotParams(s, line);
@@ -1328,6 +1345,7 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
   }
 
   function applyLang() {
+    dgLang();
     document.documentElement.lang = LANGS[lang][0];
     document.title = T('title');
     document.getElementById('title').textContent = T('title');
@@ -1376,6 +1394,181 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
     }).catch(function () { /* niente */ });
   }
 
+
+  // ------------------------------------------------------------------ diagnosi della scheda (08/12/2026)
+  // STAT? ogni 2 s: flusso dei sensori (blocchi dei microfoni, campioni ACC, buchi, errori). CAND:1: una riga C66 per ogni
+  // candidato che il rilevatore propone, con la probabilita' dello sniffer e delle classi: dice dove si ferma un colpo.
+  var dgIdx = 0, DG_MAX = 200;
+  var DGT = {
+    'dg.open': ['Diagnosi della scheda  →', 'Board diagnostics  →', '보드 진단  →'],
+    'dg.open_note': ['Controlla che i dati dei sensori arrivino e mostra che cosa succede a ogni colpo dentro il firmware.', 'Checks that sensor data is arriving and shows what happens to each hit inside the firmware.', '센서 데이터가 도착하는지 확인하고 각 타격이 펌웨어 안에서 어떻게 처리되는지 보여 줍니다.'],
+    'dg.title': ['Diagnosi della scheda', 'Board diagnostics', '보드 진단'],
+    'dg.start': ['Avvia', 'Start', '시작'], 'dg.stop': ['Ferma', 'Stop', '중지'], 'dg.self': ['Autotest del modello', 'Model self-test', '모델 자가 테스트'], 'dg.save': ['Salva diagnosi', 'Save diagnostics', '진단 저장'],
+    'dg.flow': ['Flusso dei sensori', 'Sensor data flow', '센서 데이터 흐름'],
+    'dg.cand': ['Colpi visti dal rilevatore (il più recente in alto)', 'Hits seen by the detector (newest first)', '감지기가 본 타격 (최신 순)'],
+    'dg.nodata': ['Premi «Avvia»: servono un paio di secondi.', 'Press “Start”: it takes a couple of seconds.', '“시작”을 누르세요. 몇 초 걸립니다.'],
+    'dg.nocand': ['Ancora nessun colpo visto. Se colpisci e qui non compare niente, il rilevatore non riceve abbastanza segnale.', 'No hit seen yet. If you hit the car and nothing appears here, the detector is not getting enough signal.', '아직 감지된 타격이 없습니다. 타격해도 아무것도 나타나지 않으면 감지기에 신호가 충분히 도달하지 않는 것입니다.'],
+    'dg.running': ['{0}: diagnosi in corso', '{0}: diagnostics running', '{0}: 진단 중'],
+    'dg.stopped': ['{0}: diagnosi ferma', '{0}: diagnostics stopped', '{0}: 진단 중지'],
+    'dg.fail': ['{0}: comando non inviato, riprova', '{0}: command not sent, try again', '{0}: 명령 전송 실패, 다시 시도하세요'],
+    'dg.selfask': ['{0}: autotest richiesto…', '{0}: self-test requested…', '{0}: 자가 테스트 요청…'],
+    'dg.mic': ['Microfoni AIR + VIB: blocchi al secondo', 'Microphones AIR + VIB: blocks per second', '마이크 AIR + VIB: 초당 블록'],
+    'dg.acc': ['Accelerometro: campioni al secondo', 'Accelerometer: samples per second', '가속도계: 초당 샘플'],
+    'dg.exp': ['atteso circa {0}', 'expected about {0}', '예상 약 {0}'],
+    'dg.ready': ['Rilevamento attivo', 'Detection active', '감지 활성'],
+    'dg.gaps': ['Buchi nell\'audio (blocchi persi / riavvii PDM)', 'Audio gaps (lost blocks / PDM restarts)', '오디오 끊김 (손실 블록 / PDM 재시작)'],
+    'dg.accerr': ['Errori ACC (SPI / coda piena / FIFO / blocchi senza ACC)', 'ACC errors (SPI / queue full / FIFO / blocks without ACC)', 'ACC 오류 (SPI / 큐 가득 / FIFO / ACC 없는 블록)'],
+    'dg.cnt': ['Candidati / accettati dallo sniffer / eventi emessi', 'Candidates / accepted by the sniffer / events emitted', '후보 / 스니퍼 통과 / 발생 이벤트'],
+    'dg.cpu': ['Carico del motore · ritardo massimo', 'Engine load · worst latency', '엔진 부하 · 최대 지연'],
+    'dg.model': ['Firmware e modelli', 'Firmware and models', '펌웨어와 모델'],
+    'dg.selfrow': ['Autotest del modello', 'Model self-test', '모델 자가 테스트'],
+    'dg.yes': ['sì', 'yes', '예'], 'dg.no': ['NO', 'NO', '아니오'],
+    'dg.h': ['ora|p evento|esito|classe RF|CONTACT|IMPACT|SCRATCH|PERSON|SUSP.', 'time|p event|outcome|RF class|CONTACT|IMPACT|SCRATCH|PERSON|SUSP.', '시간|이벤트 p|결과|RF 클래스|CONTACT|IMPACT|SCRATCH|PERSON|SUSP.'],
+    'dg.o.ev': ['EVENTO {0}', 'EVENT {0}', '이벤트 {0}'],
+    'dg.o.low': ['scartato: sniffer sotto soglia', 'rejected: sniffer below threshold', '기각: 스니퍼 임계값 미만'],
+    'dg.o.amb': ['scartato: classi incerte', 'rejected: classes too close', '기각: 클래스 불확실'],
+    'dg.o.sel': ['non scelto (un altro candidato vicino ha vinto)', 'not selected (a nearby candidate won)', '선택 안 됨 (가까운 다른 후보가 선택됨)'],
+    'dg.note': ['COME LEGGERLA\n• Flusso dei sensori: se i microfoni danno circa 50 blocchi al secondo e l\'accelerometro circa 100 campioni al secondo, i dati arrivano alla scheda. Zero o errori che crescono = problema del sensore o del collegamento.\n• Colpi: ogni riga è un candidato che il rilevatore ha proposto. Colpisci l\'auto e guarda: nessuna riga = il colpo non supera la soglia di attività (segnale troppo debole o sensore fermo); «sniffer sotto soglia» = il primo classificatore lo considera rumore; «classi incerte» o una classe diversa = lo vede ma lo classifica altro.\n• Questo firmware non trasmette l\'ampiezza di ogni sensore: un microfono che dà solo zeri si riconosce solo indirettamente (nessun candidato). Per i livelli AIR / VIB / ACC serve una registrazione con RecorderB1.\n• «Salva diagnosi» scarica tutto in un file da allegare.',
+      'HOW TO READ IT\n• Sensor data flow: if the microphones give about 50 blocks per second and the accelerometer about 100 samples per second, data is reaching the board. Zero, or errors that keep growing = sensor or wiring problem.\n• Hits: each row is a candidate proposed by the detector. Hit the car and watch: no row = the hit does not pass the activity threshold (signal too weak or sensor not working); “sniffer below threshold” = the first classifier takes it for noise; “classes too close” or another class = it is seen but classified as something else.\n• This firmware does not transmit the amplitude of each sensor: a microphone giving only zeros shows up only indirectly (no candidates). For AIR / VIB / ACC levels a RecorderB1 recording is needed.\n• “Save diagnostics” downloads everything to a file you can attach.',
+      '읽는 방법\n• 센서 데이터 흐름: 마이크가 초당 약 50블록, 가속도계가 초당 약 100샘플이면 데이터가 보드에 도달하고 있습니다. 0이거나 오류가 계속 증가하면 센서 또는 연결 문제입니다.\n• 타격: 각 행은 감지기가 제안한 후보입니다. 차량을 타격하고 확인하세요: 행이 없음 = 활동 임계값을 넘지 못함 (신호가 너무 약하거나 센서 미작동); “스니퍼 임계값 미만” = 첫 번째 분류기가 잡음으로 판단; “클래스 불확실” 또는 다른 클래스 = 감지했지만 다르게 분류.\n• 이 펌웨어는 각 센서의 진폭을 전송하지 않습니다. AIR / VIB / ACC 레벨은 RecorderB1 녹음이 필요합니다.\n• “진단 저장”은 모든 내용을 파일로 내려받습니다.']
+  };
+  Object.keys(DGT).forEach(function (k) { D[k] = DGT[k]; });
+  function dgOf(s) { if (!s.dg) s.dg = { on: false, stat: null, rate: null, cands: [], self: '', boot: '', log: [] }; return s.dg; }
+  function dgSay(m) { document.getElementById('dgMsg').textContent = m || ''; }
+  function dgLang() {
+    var map = { dgOpen: 'dg.open', dgOpenNote: 'dg.open_note', dgTitle: 'dg.title', dgStart: 'dg.start', dgStop: 'dg.stop', dgSelf: 'dg.self', dgSave: 'dg.save',
+                dgFlowTitle: 'dg.flow', dgCandTitle: 'dg.cand', dgNote: 'dg.note' };
+    Object.keys(map).forEach(function (id) { var e = document.getElementById(id); if (e) e.textContent = T(map[id]); });
+    var b = document.getElementById('dgBack'); if (b) b.textContent = T('set.back');
+    if (slots.length) dgRender();
+  }
+  // righe del canale testo che servono alla diagnosi
+  function dgLine(s, line) {
+    var c = line.charAt(0);
+    if (c !== 'S' && c !== 'C' && c !== 'B') return;
+    var g = dgOf(s), p = line.split(','), now = Date.now();
+    if (p[0] === 'STAT' && p.length >= 24) {
+      var v = p.map(Number), st = { at: now, v: v };
+      if (g.stat && now - g.stat.at > 500 && v[12] >= g.stat.v[12]) {
+        var dt = (now - g.stat.at) / 1000;
+        g.rate = { mic: (v[12] - g.stat.v[12]) / dt, acc: (v[16] - g.stat.v[16]) / dt };
+      }
+      g.stat = st; g.log.push(new Date(now).toISOString() + ',' + line);
+    } else if (p[0] === 'C66' && p.length >= 17) {
+      g.cands.unshift({ at: now, p: p }); if (g.cands.length > DG_MAX) g.cands.pop();
+      g.log.push(new Date(now).toISOString() + ',' + line);
+    } else if (p[0] === 'SELFTEST') { g.self = p.slice(1).join(', '); g.log.push(new Date(now).toISOString() + ',' + line); }
+    else if (p[0] === 'BOOTINFO') { g.boot = p.slice(2).join(', '); g.log.push(new Date(now).toISOString() + ',' + line); }
+    else return;
+    if (g.log.length > 5000) g.log.splice(0, 1000);
+    if (slots[dgIdx] === s && !document.getElementById('dgPage').hidden) dgRender();
+  }
+  function dgCmd(s, cmd) {
+    if (!s.connected || !s.rx) { dgSay(T('toast.notconn', [s.car])); return Promise.reject(); }
+    if (!s.tc) { dgSay(T('th.notext', [s.car])); return Promise.reject(); }
+    return textListen(s).then(function () { return sendLine(s, cmd + '\n'); });
+  }
+  function dgStart(s) {
+    var g = dgOf(s);
+    dgCmd(s, 'CAND:1').then(function () { g.on = true; g.stat = null; g.rate = null; dgSay(T('dg.running', [s.car])); return sendLine(s, 'BOOT?\n'); })
+      .then(function () { return sendLine(s, 'STAT?\n'); }).catch(function () { if (s.connected && s.tc) dgSay(T('dg.fail', [s.car])); });
+  }
+  function dgStop(s) {
+    var g = dgOf(s); g.on = false;
+    dgCmd(s, 'CAND:0').then(function () { dgSay(T('dg.stopped', [s.car])); }).catch(function () { /* niente */ });
+  }
+  function dgTick() {   // ogni 2 s: STAT? alle schede in diagnosi (non mentre si leggono o mandano le soglie)
+    slots.forEach(function (s) {
+      if (!s.dg || !s.dg.on || !s.connected || !s.rx || s.parAt || s.parSending || s.dgBusy) return;
+      s.dgBusy = true;
+      sendLine(s, 'STAT?\n').then(function () { s.dgBusy = false; }, function () { s.dgBusy = false; });
+    });
+  }
+  function dgRow(box, label, value, cls) {
+    var r = el('div', 'throw'), l = el('span', 'tl', label), v = el('span', '', value);
+    v.style.cssText = 'flex:none;font-weight:700;font-size:15px;text-align:right;max-width:60%;word-break:break-word' + (cls === 'bad' ? ';color:#ff6b6b' : cls === 'ok' ? ';color:#2DC653' : '');
+    r.appendChild(l); r.appendChild(v); box.appendChild(r);
+  }
+  function dgRender() {
+    var cars = document.getElementById('dgCars'), flow = document.getElementById('dgFlow'), cand = document.getElementById('dgCand');
+    if (!cars) return;
+    cars.textContent = ''; flow.textContent = ''; cand.textContent = '';
+    slots.forEach(function (s, i) {
+      var b = el('button', 'thcar' + (i === dgIdx ? ' sel' : ''), s.car + (s.devName ? ' · ' + s.devName : '')), cc = SLOT_COLORS[s.i];
+      b.style.background = cc[0]; b.style.color = cc[1];
+      b.addEventListener('click', function () { dgIdx = i; dgSay(''); dgRender(); });
+      cars.appendChild(b);
+    });
+    var s = slots[dgIdx], g = dgOf(s);
+    if (!g.stat) { flow.appendChild(el('p', 'setnote', T('dg.nodata'))); }
+    else {
+      var v = g.stat.v, r = g.rate;
+      dgRow(flow, T('dg.mic'), r ? r.mic.toFixed(1) + '   (' + T('dg.exp', [50]) + ')' : '…', r ? (r.mic > 45 && r.mic < 55 ? 'ok' : 'bad') : '');
+      dgRow(flow, T('dg.acc'), r ? r.acc.toFixed(1) + '   (' + T('dg.exp', [100]) + ')' : '…', r ? (r.acc > 85 && r.acc < 115 ? 'ok' : 'bad') : '');
+      dgRow(flow, T('dg.ready'), v[2] ? T('dg.yes') : T('dg.no'), v[2] ? 'ok' : 'bad');
+      dgRow(flow, T('dg.gaps'), v[13] + ' + ' + v[14] + ' / ' + v[15], v[15] > 0 ? 'bad' : '');
+      dgRow(flow, T('dg.accerr'), v[19] + ' / ' + v[17] + ' / ' + v[18] + ' / ' + v[23], v[19] > 0 || v[23] > 0 ? 'bad' : '');
+      dgRow(flow, T('dg.cnt'), v[4] + ' / ' + v[5] + ' / ' + v[6], '');
+      dgRow(flow, T('dg.cpu'), v[22] + ' %  ·  ' + v[11] + ' ms', '');
+    }
+    if (g.boot) dgRow(flow, T('dg.model'), g.boot, '');
+    if (g.self) dgRow(flow, T('dg.selfrow'), g.self, /^(\d+)\/\1\b/.test(g.self) ? 'ok' : 'bad');
+    if (!g.cands.length) { cand.appendChild(el('p', 'setnote', g.on ? T('dg.nocand') : T('dg.nodata'))); return; }
+    var tb = el('table'), tr = el('tr');
+    tb.style.cssText = 'border-collapse:collapse;font-size:13px;width:100%;white-space:nowrap';
+    T('dg.h').split('|').forEach(function (h) { var th = el('th', '', h); th.style.cssText = 'text-align:left;padding:4px 8px;color:var(--mut);font-weight:600'; tr.appendChild(th); });
+    tb.appendChild(tr);
+    g.cands.slice(0, 60).forEach(function (c) {
+      var p = c.p, d = new Date(c.at), acc = p[4] === '1', emi = p[5] === '1', amb = p[8] === '1';
+      var out = emi ? T('dg.o.ev', [p[6]]) : !acc ? T('dg.o.low') : amb ? T('dg.o.amb') : T('dg.o.sel');
+      var cells = [pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()), (+p[3]).toFixed(2), out, acc ? p[7] : '—'];
+      for (var k = 9; k < 14; k++) cells.push(acc && isFinite(+p[k]) ? (+p[k]).toFixed(2) : '—');
+      var row = el('tr');
+      cells.forEach(function (x, k) {
+        var td = el('td', '', x); td.style.cssText = 'padding:4px 8px;border-top:1px solid #1e3050' + (k === 2 ? ';font-weight:700;color:' + (emi ? '#2DC653' : '#f5c400') : '');
+        row.appendChild(td);
+      });
+      tb.appendChild(row);
+    });
+    cand.appendChild(tb);
+  }
+  function dgSaveFile() {
+    var lines = ['VMS board diagnostics,' + new Date().toISOString()];
+    slots.forEach(function (s) {
+      if (!s.dg || !s.dg.log.length) return;
+      lines.push('', 'BOARD,' + (s.devName || '') + ',' + s.car);
+      lines.push('# STAT,uptime_s,ready,blocks_20ms,candidates,accepted,emitted,errors,acc_merged,acc_late,acc_over,max_latency_ms,mic_blocks,gap_blocks,restart_gaps,pdm_restarts,acc_samples,acc_queue_full,acc_fifo_ovr,acc_spi_err,mic_queue_max,tx_dropped,engine_cpu_pct,blocks_without_acc,last_error');
+      lines.push('# C66,t_peak,t_ready,p_sniffer,accepted,emitted,class,rf_class,ambiguous,p_CONTACT,p_IMPACT,p_SCRATCH,p_PERSON,p_SUSPICIOUS,p_max,margin,latency_ms');
+      lines = lines.concat(s.dg.log);
+    });
+    var a = document.createElement('a'), d = new Date();
+    a.href = URL.createObjectURL(new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/plain' }));
+    a.download = 'vms_diagnostics_' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '_' + pad(d.getHours()) + pad(d.getMinutes()) + '.txt';
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+  function dgInit() {
+    var dgPage = document.getElementById('dgPage');
+    document.getElementById('dgOpen').addEventListener('click', function () {
+      var first = -1;
+      slots.forEach(function (s, i) { if (first < 0 && s.connected && show[i]) first = i; });
+      if (!slots[dgIdx].connected && first >= 0) dgIdx = first;
+      dgSay(''); dgRender();
+      dgPage.hidden = false;
+      try { history.pushState({ vmsSet: 3 }, ''); } catch (e) { /* niente */ }
+    });
+    document.getElementById('dgBack').addEventListener('click', function () {
+      if (history.state && history.state.vmsSet === 3) history.back(); else dgPage.hidden = true;
+    });
+    document.getElementById('dgStart').addEventListener('click', function () { dgStart(slots[dgIdx]); });
+    document.getElementById('dgStop').addEventListener('click', function () { dgStop(slots[dgIdx]); });
+    document.getElementById('dgSelf').addEventListener('click', function () {
+      var s = slots[dgIdx];
+      dgCmd(s, 'SELFTEST').then(function () { dgSay(T('dg.selfask', [s.car])); }).catch(function () { /* niente */ });
+    });
+    document.getElementById('dgSave').addEventListener('click', dgSaveFile);
+    setInterval(dgTick, 2000);
+  }
+
   function init() {
     setsSeed();
     var sel = document.getElementById('lang');
@@ -1398,7 +1591,7 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
     var thPage = document.getElementById('thPage');
     function showPages() {   // 1 = impostazioni, 2 = soglie sopra le impostazioni
       var lv = history.state && history.state.vmsSet ? history.state.vmsSet : 0;
-      page.hidden = lv < 1; thPage.hidden = lv < 2;
+      page.hidden = lv < 1; thPage.hidden = lv !== 2; document.getElementById('dgPage').hidden = lv !== 3;
     }
     window.addEventListener('popstate', showPages);
     document.getElementById('thOpen').addEventListener('click', function () {
@@ -1413,6 +1606,7 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
       if (history.state && history.state.vmsSet === 2) history.back(); else thPage.hidden = true;
     });
     document.getElementById('thRead').addEventListener('click', function () { askParams(slots[thIdx], 'P?'); });
+    dgInit();
     document.getElementById('setSave').addEventListener('click', setSave);
     document.getElementById('setExport').addEventListener('click', setsExport);
     document.getElementById('setImport').addEventListener('click', function () { document.getElementById('setFile').click(); });
