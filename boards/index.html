@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VMS · Boards</title>
+<!-- VMS boards monitor (08/12/2026). Up to three IC6A boards over Bluetooth LE (Nordic UART Service), one per panel.
+     Each panel is labelled with the firmware version the board reports (HELLO / BOOTINFO lines). No version checks.
+     Event lines "E,<n>,<CLASS>,<p>" on 6e400003. Self-contained: no external files, nothing is sent anywhere. -->
+<style>
+  :root {
+    --bg: #0f1418; --panel: #182026; --line: #2a353d; --text: #e9eef2; --dim: #93a1ab;
+    --ok: #2dc653; --warn: #f4a024; --bad: #e5484d; --accent: #3b9eff;
+  }
+  @media (prefers-color-scheme: light) {
+    :root { --bg: #f3f5f7; --panel: #ffffff; --line: #d6dde3; --text: #14202a; --dim: #5c6b77; }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.4 system-ui, "Segoe UI", Roboto, sans-serif; }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 14px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-bottom: 12px; }
+  h1 { font-size: 20px; margin: 0; font-weight: 650; }
+  .grow { flex: 1 1 auto; }
+  button { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+           padding: 8px 13px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; border-color: var(--line); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; padding: 8px 14px; }
+  .seg button.on { background: var(--accent); color: #fff; font-weight: 600; }
+  .lbl { color: var(--dim); font-size: 14px; }
+  #nobt { display: none; background: var(--panel); border: 1px solid var(--bad); border-radius: 8px; padding: 12px 14px; margin-bottom: 12px; }
+  .cards { display: grid; gap: 12px; margin-bottom: 12px; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); }
+  @media (max-width: 820px) { .cards { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-top: 4px solid var(--k); border-radius: 10px; padding: 12px; min-width: 0; }
+  .card.off { border-top-color: var(--line); }
+  .head { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 4px; }
+  .ver { font-size: 26px; font-weight: 700; line-height: 1.15; overflow-wrap: anywhere; }
+  .card.off .ver { color: var(--dim); font-weight: 600; font-size: 20px; }
+  .note { font-size: 14px; color: var(--k); font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
+  .note.blank { color: var(--dim); font-weight: 400; }
+  .sub { display: flex; align-items: center; gap: 8px; color: var(--dim); font-size: 13.5px; min-height: 22px; margin: 6px 0 10px; flex-wrap: wrap; }
+  .sub b { color: var(--text); font-weight: 600; }
+  .dot { width: 11px; height: 11px; border-radius: 50%; background: var(--dim); flex: none; }
+  .dot.ok { background: var(--ok); } .dot.wait { background: var(--warn); } .dot.bad { background: var(--bad); }
+  .det { color: var(--dim); font-size: 12px; overflow-wrap: anywhere; min-height: 16px; margin-bottom: 8px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 8px; margin-bottom: 10px; }
+  .tile { border-radius: 10px; padding: 9px 6px; background: var(--bg); border: 2px solid var(--c); text-align: center; }
+  .tile .n { font-size: 12px; font-weight: 700; letter-spacing: .03em; color: var(--c); }
+  .tile .v { font-size: 34px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
+  .tile .l { font-size: 11.5px; color: var(--dim); min-height: 16px; font-variant-numeric: tabular-nums; }
+  .tile.lit { background: var(--c); color: #10161a; }
+  .tile.lit .n, .tile.lit .l { color: #10161a; }
+  .btns { display: flex; flex-wrap: wrap; gap: 8px; }
+  .btns button { font-size: 14px; padding: 7px 11px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+  #last { font-size: 15px; color: var(--dim); }
+  #last b { color: var(--text); }
+  .logbox { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: auto; max-height: 40vh; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 6px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { position: sticky; top: 0; background: var(--panel); color: var(--dim); font-weight: 600; }
+  td.r, th.r { text-align: right; }
+  .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 7px; }
+  .empty { padding: 18px; color: var(--dim); text-align: center; }
+  .foot { color: var(--dim); font-size: 13px; margin-top: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>VMS · Boards</h1>
+    <span class="grow"></span>
+    <span class="lbl">Panels</span>
+    <span class="seg" id="seg"><button data-n="1">1</button><button data-n="2">2</button><button data-n="3">3</button></span>
+  </header>
+
+  <div id="nobt">This browser has no Web Bluetooth. Use Chrome or Edge on a Windows PC, a Mac or an Android phone
+    (on iPhone / iPad use the Bluefy browser), with Bluetooth switched on.</div>
+
+  <div id="cards" class="cards"></div>
+
+  <div class="bar">
+    <span id="last">No events yet.</span>
+    <span class="grow"></span>
+    <button id="reset">Reset counters</button>
+    <button id="csv" disabled>Download CSV</button>
+  </div>
+
+  <div class="logbox">
+    <table>
+      <thead><tr><th class="r">#</th><th>Time</th><th>Panel</th><th>Firmware</th><th>Class</th><th class="r">Probability</th></tr></thead>
+      <tbody id="log"></tbody>
+    </table>
+    <div id="empty" class="empty">Events detected by the boards appear here, newest first.</div>
+  </div>
+
+  <p class="foot">One board per panel. The panel title is the firmware version reported by the board; click the line under it to add your own note
+    (for example the car or the training data). Nothing is sent to the internet; the event list is lost when the page is closed, so download the CSV to keep it.</p>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var NUS = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+  var RX = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';     // page -> board (commands)
+  var TX = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';     // board -> page (event lines, HELLO)
+  var TEXT = '6e400004-b5a3-f393-e0a9-e50e24dcca9e';   // board -> page (text lines: BOOTINFO, CAL:END)
+  var LIT_MS = 3000, RETRY_MS = 3000, CAL_MAX_MS = 30000, VER_MS = 6000, MAX_ROWS = 600, STORE = 'vms_boards_v1';
+
+  var WIRE = { SUSP: 'SUSPICIOUS', MCONT: 'MULTICONTACT', MIMP: 'MULTIIMPACT' };
+  var COLORS = { CONTACT: '#F77F00', IMPACT: '#E63946', PERSON: '#00C2E0', SCRATCH: '#A78BFA', SUSPICIOUS: '#2DC653',
+                 MULTICONTACT: '#FFD43B', MULTIIMPACT: '#FF6B81' };
+  var START = ['CONTACT', 'IMPACT', 'PERSON', 'SCRATCH', 'SUSPICIOUS'];
+  var PANEL = ['#3B9EFF', '#F4A024', '#B07CFF'];   // panel identity colours (A, B, C)
+  var LETTER = ['A', 'B', 'C'];
+
+  var $ = function (id) { return document.getElementById(id); };
+  var dec = new TextDecoder(), enc = new TextEncoder();
+  var saved = {};
+  try { saved = JSON.parse(localStorage.getItem(STORE) || '{}') || {}; } catch (e) { saved = {}; }
+  var notes = saved.notes || {};      // own note per board name
+  var nPanels = saved.n >= 1 && saved.n <= 3 ? saved.n : 2;
+  var events = [], seq = 0, slots = [];
+
+  function save() { try { localStorage.setItem(STORE, JSON.stringify({ n: nPanels, notes: notes })); } catch (e) { /* nothing */ } }
+  function color(c) { return COLORS[c] || '#8FA3B0'; }
+  function two(n) { return (n < 10 ? '0' : '') + n; }
+  function clock(d) { return two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds()) + '.' + ('00' + d.getMilliseconds()).slice(-3); }
+  function el(tag, cls, txt) { var e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; }
+  function write(s, text) {
+    var data = enc.encode(text);
+    return s.rx.writeValueWithResponse ? s.rx.writeValueWithResponse(data) : s.rx.writeValue(data);
+  }
+
+  function build(i) {
+    var s = { i: i, dev: null, tx: null, rx: null, tc: null, gen: 0, connected: false, wanted: false, buf: '', textBuf: '',
+              textOn: false, calTimer: 0, verTimer: 0, version: '', detail: '', kind: '', state: 'No board connected.', tiles: {} };
+    s.card = el('div', 'card off'); s.card.style.setProperty('--k', PANEL[i]);
+    var head = el('div', 'head');
+    var left = el('div'); left.style.minWidth = '0'; left.style.flex = '1 1 auto';
+    s.verEl = el('div', 'ver'); s.noteEl = el('div', 'note blank');
+    left.appendChild(s.verEl); left.appendChild(s.noteEl); head.appendChild(left);
+    s.card.appendChild(head);
+    var sub = el('div', 'sub'); s.dot = el('span', 'dot'); s.boardEl = el('b'); s.stateEl = el('span');
+    sub.appendChild(s.dot); sub.appendChild(s.boardEl); sub.appendChild(s.stateEl); s.card.appendChild(sub);
+    s.detEl = el('div', 'det'); s.card.appendChild(s.detEl);
+    s.tilesEl = el('div', 'tiles'); s.card.appendChild(s.tilesEl);
+    var b = el('div', 'btns');
+    s.conBtn = el('button', 'primary', 'Connect board'); s.disBtn = el('button', '', 'Disconnect'); s.calBtn = el('button', '', 'Recalibrate silence');
+    s.calBtn.title = 'Asks the board to measure the background noise again. Keep the car undisturbed until it finishes.';
+    b.appendChild(s.conBtn); b.appendChild(s.disBtn); b.appendChild(s.calBtn); s.card.appendChild(b);
+    START.forEach(function (c) { tile(s, c); });
+    s.conBtn.addEventListener('click', function () { choose(s); });
+    s.disBtn.addEventListener('click', function () { drop(s, 'Disconnected.'); });
+    s.calBtn.addEventListener('click', function () { calibrate(s); });
+    s.noteEl.addEventListener('click', function () { editNote(s); });
+    $('cards').appendChild(s.card);
+    render(s);
+    return s;
+  }
+
+  function tile(s, c) {
+    if (s.tiles[c]) return s.tiles[c];
+    var t = el('div', 'tile'); t.style.setProperty('--c', color(c));
+    var v = el('div', 'v', '0'), l = el('div', 'l');
+    t.appendChild(el('div', 'n', c)); t.appendChild(v); t.appendChild(l); s.tilesEl.appendChild(t);
+    return (s.tiles[c] = { el: t, v: v, l: l, count: 0, timer: 0 });
+  }
+
+  function zero(s) {
+    Object.keys(s.tiles).forEach(function (c) {
+      var t = s.tiles[c]; t.count = 0; t.v.textContent = '0'; t.l.textContent = ''; t.el.classList.remove('lit'); clearTimeout(t.timer);
+    });
+  }
+  function label(s) { return s.version || (s.dev ? 'Version not received' : 'Panel ' + LETTER[s.i]); }
+  function render(s) {
+    s.card.className = 'card' + (s.dev ? '' : ' off');
+    s.verEl.textContent = label(s);
+    var name = s.dev ? (s.dev.name || 'Board') : '';
+    var note = name ? (notes[name] || '') : '';
+    s.noteEl.style.display = s.dev ? '' : 'none';
+    s.noteEl.className = 'note' + (note ? '' : ' blank');
+    s.noteEl.textContent = note || 'Add a note…';
+    s.dot.className = 'dot' + (s.kind ? ' ' + s.kind : '');
+    s.boardEl.textContent = s.dev ? 'Panel ' + LETTER[s.i] + ' · ' + name : '';
+    s.stateEl.textContent = s.state;
+    s.detEl.textContent = s.detail;
+    s.conBtn.textContent = s.dev ? 'Change board' : 'Connect board';
+    s.conBtn.className = s.dev ? '' : 'primary';
+    s.disBtn.disabled = !s.dev;
+    s.calBtn.disabled = !(s.connected && s.rx) || !!s.calTimer;
+  }
+  function setState(s, kind, text) { s.kind = kind; s.state = text; render(s); }
+
+  function editNote(s) {
+    if (!s.dev) return;
+    var name = s.dev.name || 'Board';
+    var v = prompt('Your note for ' + name + ' (for example the car or the training data). Leave empty to remove it.', notes[name] || '');
+    if (v === null) return;
+    v = v.trim().slice(0, 60);
+    if (v) notes[name] = v; else delete notes[name];
+    save(); render(s);
+  }
+
+  // ---------------------------------------------------------------- events
+  function addEvent(s, cls, p) {
+    var now = new Date(), t = tile(s, cls), name = s.dev ? (s.dev.name || '') : '';
+    seq++;
+    t.count++; t.v.textContent = t.count;
+    t.l.textContent = clock(now).slice(0, 8) + (isFinite(p) ? ' · p ' + p.toFixed(2) : '');
+    t.el.classList.add('lit'); clearTimeout(t.timer);
+    t.timer = setTimeout(function () { t.el.classList.remove('lit'); }, LIT_MS);
+    var ev = { n: seq, at: now, panel: LETTER[s.i], board: name, ver: s.version, note: notes[name] || '', cls: cls, p: p };
+    events.push(ev);
+    var last = $('last'); last.textContent = 'Last event: ';
+    last.appendChild(el('b', '', cls));
+    last.appendChild(document.createTextNode('  ·  panel ' + ev.panel + (ev.ver ? ' (' + ev.ver + ')' : '') + (isFinite(p) ? '  ·  probability ' + p.toFixed(2) : '') + '  ·  ' + clock(now)));
+    var tr = document.createElement('tr');
+    function td(txt, r) { var d = el('td', r ? 'r' : '', txt); tr.appendChild(d); return d; }
+    td(seq, true); td(clock(now));
+    var pc = td(''); var ps = el('span', 'sw'); ps.style.background = PANEL[s.i]; pc.appendChild(ps); pc.appendChild(document.createTextNode(ev.panel));
+    td(ev.ver || '—');
+    var c = td(''); var sw = el('span', 'sw'); sw.style.background = color(cls); c.appendChild(sw); c.appendChild(document.createTextNode(cls));
+    td(isFinite(p) ? p.toFixed(4) : '', true);
+    var log = $('log'); log.insertBefore(tr, log.firstChild);
+    while (log.children.length > MAX_ROWS) log.removeChild(log.lastChild);
+    $('empty').style.display = 'none'; $('csv').disabled = false;
+  }
+
+  // lines on the event channel: "E,<n>,<CLASS>,<p>" and "HELLO,RF3,<version>"
+  function onLine(s, line) {
+    var p = line.replace(/[\0\r]/g, '').trim().split(',');
+    if (p[0] === 'HELLO' && p.length >= 3 && p[2]) { s.version = p[2]; render(s); return; }
+    if (p.length < 3 || p[0] !== 'E' || !p[2]) return;
+    addEvent(s, WIRE[p[2]] || p[2], parseFloat(p[3]));
+  }
+  function onData(s, g, chunk) {
+    if (g !== s.gen) return;
+    chunk.split('\n').forEach(function (l) { if (l) onLine(s, l); });
+  }
+  // lines on the text channel: "BOOTINFO,RF3,<version>,MODEL=...,..." and "CAL:END,..."
+  function onText(s, g, chunk) {
+    if (g !== s.gen) return;
+    var parts = (s.textBuf + chunk).split('\n'); s.textBuf = parts.pop().slice(-400);
+    parts.forEach(function (raw) {
+      var line = raw.replace(/[\0\r]/g, '').trim();
+      if (line.indexOf('BOOTINFO,') === 0) {
+        var p = line.split(',');
+        if (p.length >= 3 && p[2]) s.version = p[2];
+        s.detail = p.slice(3).filter(function (x) { return /^(MODEL|SNIF|BUNDLE)=/.test(x); }).join('  ·  ');
+        clearTimeout(s.verTimer); s.verTimer = 0; textRelease(s); render(s);
+      }
+      if (s.calTimer && line.indexOf('CAL:END') === 0) calDone(s, 'Silence recalibrated.');
+    });
+  }
+  function textListen(s) {
+    if (!s.tc) return Promise.resolve(false);
+    if (s.textOn) return Promise.resolve(true);
+    var g = s.gen;
+    return s.tc.startNotifications().then(function () { if (g !== s.gen) return false; s.textOn = true; return true; }, function () { return false; });
+  }
+  function textRelease(s) {
+    if (s.calTimer || s.verTimer || !s.textOn || !s.tc) return;
+    s.textOn = false;
+    s.tc.stopNotifications().catch(function () { /* nothing */ });
+  }
+  // ask the board for its version and model line (the HELLO line only reaches the first subscriber)
+  function askVersion(s, g) {
+    if (g !== s.gen || !s.connected || !s.rx || !s.tc || s.verTimer) return;
+    s.verTimer = setTimeout(function () { s.verTimer = 0; textRelease(s); }, VER_MS);
+    textListen(s).then(function (ok) {
+      if (g !== s.gen || !ok) { clearTimeout(s.verTimer); s.verTimer = 0; return; }
+      write(s, 'BOOT?\n').catch(function () { clearTimeout(s.verTimer); s.verTimer = 0; textRelease(s); });
+    });
+  }
+
+  // ---------------------------------------------------------------- connection
+  function connect(s) {
+    if (!s.dev) return;
+    var g = ++s.gen, dev = s.dev;
+    s.connected = false; s.textOn = false; s.textBuf = '';
+    setState(s, 'wait', 'Connecting…');
+    dev.gatt.connect().then(function (server) {
+      if (g !== s.gen) return null;
+      return server.getPrimaryService(NUS).then(function (svc) {
+        return Promise.all([svc.getCharacteristic(TX), svc.getCharacteristic(RX).catch(function () { return null; }),
+                            svc.getCharacteristic(TEXT).catch(function () { return null; })]);
+      }, function (e) { e.noService = true; throw e; });
+    }).then(function (ch) {
+      if (!ch || g !== s.gen) return null;
+      s.tx = ch[0]; s.rx = ch[1]; s.tc = ch[2];
+      s.tx.addEventListener('characteristicvaluechanged', function (ev) {
+        var v = ev.target.value; onData(s, g, dec.decode(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)));
+      });
+      if (s.tc) s.tc.addEventListener('characteristicvaluechanged', function (ev) {
+        var v = ev.target.value; onText(s, g, dec.decode(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)));
+      });
+      return s.tx.startNotifications().then(function () { return true; });
+    }).then(function (ok) {
+      if (!ok || g !== s.gen) return;
+      s.connected = true;
+      setState(s, 'ok', 'Connected, listening.');
+      setTimeout(function () { askVersion(s, g); }, 700);
+    }).catch(function (e) {
+      if (g !== s.gen) return;
+      s.connected = false;
+      setState(s, 'bad', e && e.noService ? 'No VMS event service on this device. Retrying…' : 'Board not reachable. Retrying…');
+      retry(s, g);
+    });
+  }
+  function retry(s, g) { setTimeout(function () { if (g === s.gen && s.wanted && s.dev && !s.connected) connect(s); }, RETRY_MS); }
+
+  function drop(s, text) {
+    var dev = s.dev;
+    s.wanted = false; s.gen++;
+    clearTimeout(s.calTimer); clearTimeout(s.verTimer); s.calTimer = 0; s.verTimer = 0;
+    s.connected = false; s.dev = null; s.tx = s.rx = s.tc = null; s.version = ''; s.detail = '';
+    if (dev) {
+      if (s.onDisc) dev.removeEventListener('gattserverdisconnected', s.onDisc);
+      try { if (dev.gatt.connected) dev.gatt.disconnect(); } catch (e) { /* nothing */ }
+    }
+    setState(s, '', text || 'No board connected.');
+  }
+
+  function choose(s) {
+    navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'Vms' }], optionalServices: [NUS] }).then(function (d) {
+      if (s.dev === d && s.connected) return;
+      slots.forEach(function (o) { if (o !== s && o.dev && o.dev.id === d.id) drop(o, 'This board moved to panel ' + LETTER[s.i] + '.'); });
+      if (s.dev) drop(s);
+      if (s.lastId && s.lastId !== d.id) zero(s);   // another board in this panel: its counters start from zero
+      s.lastId = d.id;
+      s.dev = d; s.wanted = true; s.version = ''; s.detail = '';
+      s.onDisc = function () {
+        if (s.dev !== d) return;
+        s.connected = false; s.tx = s.rx = s.tc = null; s.textOn = false;
+        clearTimeout(s.calTimer); clearTimeout(s.verTimer); s.calTimer = 0; s.verTimer = 0;
+        if (!s.wanted) return;
+        setState(s, 'wait', 'Connection lost. Reconnecting…');
+        retry(s, s.gen);
+      };
+      d.addEventListener('gattserverdisconnected', s.onDisc);
+      connect(s);
+    }).catch(function (e) {
+      if (e && e.name === 'NotFoundError') return;   // dialog closed without choosing
+      setState(s, s.connected ? 'ok' : 'bad', 'Could not open the Bluetooth dialog: ' + (e && e.message ? e.message : e));
+    });
+  }
+
+  function calDone(s, msg) {
+    clearTimeout(s.calTimer); s.calTimer = 0;
+    textRelease(s);
+    setState(s, s.connected ? 'ok' : 'wait', msg);
+  }
+  function calibrate(s) {
+    if (!s.connected || !s.rx || s.calTimer) return;
+    if (!confirm('Recalibrate silence on panel ' + LETTER[s.i] + '?\nKeep the car undisturbed until it finishes (a few seconds).')) return;
+    var g = s.gen;
+    s.calTimer = setTimeout(function () { calDone(s, s.tc ? 'No answer to the recalibration.' : 'Recalibration command sent.'); }, s.tc ? CAL_MAX_MS : 3000);
+    setState(s, 'wait', 'Recalibrating silence… keep the car undisturbed.');
+    textListen(s).then(function () {
+      if (g !== s.gen || !s.rx) return;
+      return write(s, 'CAL:START\n');
+    }).catch(function () { calDone(s, 'The recalibration command could not be sent.'); });
+  }
+
+  // ---------------------------------------------------------------- page
+  function applyPanels() {
+    $('cards').style.setProperty('--n', nPanels);
+    slots.forEach(function (s, i) {
+      if (i >= nPanels && s.dev) drop(s);
+      s.card.style.display = i < nPanels ? '' : 'none';
+    });
+    [].forEach.call($('seg').children, function (b) { b.className = +b.dataset.n === nPanels ? 'on' : ''; });
+  }
+  [].forEach.call($('seg').children, function (b) {
+    b.addEventListener('click', function () {
+      var n = +b.dataset.n;
+      if (n < nPanels && slots.some(function (s, i) { return i >= n && s.dev; }) && !confirm('The boards in the panels you are hiding will be disconnected. Continue?')) return;
+      nPanels = n; save(); applyPanels();
+    });
+  });
+
+  $('reset').addEventListener('click', function () {
+    if (events.length && !confirm('Reset the counters of all panels and clear the event list?')) return;
+    events = []; seq = 0;
+    slots.forEach(zero);
+    $('log').innerHTML = ''; $('empty').style.display = ''; $('csv').disabled = true; $('last').textContent = 'No events yet.';
+  });
+
+  function q(v) { v = String(v); return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
+  $('csv').addEventListener('click', function () {
+    var rows = ['n,date,time,panel,board,firmware,note,class,probability'];
+    events.forEach(function (e) {
+      var d = e.at;
+      rows.push([e.n, d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()), clock(d), e.panel, q(e.board), q(e.ver), q(e.note),
+                 q(e.cls), isFinite(e.p) ? e.p.toFixed(4) : ''].join(','));
+    });
+    var d = new Date(), a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['﻿' + rows.join('\r\n') + '\r\n'], { type: 'text/csv' }));
+    a.download = 'vms_events_' + d.getFullYear() + two(d.getMonth() + 1) + two(d.getDate()) + '_' + two(d.getHours()) + two(d.getMinutes()) + two(d.getSeconds()) + '.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+  });
+
+  for (var i = 0; i < 3; i++) slots.push(build(i));
+  applyPanels();
+  window.addEventListener('beforeunload', function (e) { if (events.length) { e.preventDefault(); e.returnValue = ''; } });
+  if (!navigator.bluetooth) {
+    $('nobt').style.display = 'block';
+    slots.forEach(function (s) { s.conBtn.disabled = true; setState(s, 'bad', 'Bluetooth is not available in this browser.'); });
+  }
+})();
+</script>
+</body>
+</html>
