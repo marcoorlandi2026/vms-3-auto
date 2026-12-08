@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VMS · Single board</title>
+<!-- VMS single-board monitor (08/12/2026). One IC6A board over Bluetooth LE (Nordic UART Service).
+     Works with firmware 6.6-fastc or later: event lines "E,<n>,<CLASS>,<p>" on 6e400003.
+     No firmware-version checks. Self-contained: no external files, nothing is sent anywhere. -->
+<style>
+  :root {
+    --bg: #0f1418; --panel: #182026; --line: #2a353d; --text: #e9eef2; --dim: #93a1ab;
+    --ok: #2dc653; --warn: #f4a024; --bad: #e5484d; --accent: #3b9eff;
+  }
+  @media (prefers-color-scheme: light) {
+    :root { --bg: #f3f5f7; --panel: #ffffff; --line: #d6dde3; --text: #14202a; --dim: #5c6b77; }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.4 system-ui, "Segoe UI", Roboto, sans-serif; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 14px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 12px; }
+  h1 { font-size: 20px; margin: 0; font-weight: 650; }
+  .grow { flex: 1 1 auto; }
+  button { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+           padding: 9px 14px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; border-color: var(--line); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .status { display: flex; align-items: center; gap: 9px; background: var(--panel); border: 1px solid var(--line);
+            border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; min-height: 46px; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--dim); flex: none; }
+  .dot.ok { background: var(--ok); } .dot.wait { background: var(--warn); } .dot.bad { background: var(--bad); }
+  #board { font-weight: 600; }
+  #state { color: var(--dim); }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }
+  .tile { border-radius: 12px; padding: 14px 12px; background: var(--panel); border: 2px solid var(--c); text-align: center;
+          transition: background .25s, color .25s; }
+  .tile .n { font-size: 14px; font-weight: 700; letter-spacing: .04em; color: var(--c); }
+  .tile .v { font-size: 46px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
+  .tile .l { font-size: 12.5px; color: var(--dim); min-height: 18px; font-variant-numeric: tabular-nums; }
+  .tile.lit { background: var(--c); color: #10161a; }
+  .tile.lit .n, .tile.lit .l { color: #10161a; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+  #last { font-size: 15px; color: var(--dim); }
+  #last b { color: var(--text); }
+  .logbox { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: auto; max-height: 46vh; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 6px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { position: sticky; top: 0; background: var(--panel); color: var(--dim); font-weight: 600; }
+  td.r, th.r { text-align: right; }
+  .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 7px; }
+  .empty { padding: 18px; color: var(--dim); text-align: center; }
+  .note { color: var(--dim); font-size: 13px; margin-top: 12px; }
+  #nobt { display: none; background: var(--panel); border: 1px solid var(--bad); border-radius: 8px; padding: 12px 14px; margin-bottom: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>VMS · Single board</h1>
+    <span class="grow"></span>
+    <button id="connect" class="primary">Connect board</button>
+    <button id="disconnect" disabled>Disconnect</button>
+  </header>
+
+  <div id="nobt">This browser has no Web Bluetooth. Use Chrome or Edge on a Windows PC, a Mac or an Android phone
+    (on iPhone / iPad use the Bluefy browser), with Bluetooth switched on.</div>
+
+  <div class="status"><span id="dot" class="dot"></span><span id="board">No board</span><span id="state">Press “Connect board” and pick the board (its name starts with Vms).</span></div>
+
+  <div id="tiles" class="tiles"></div>
+
+  <div class="bar">
+    <span id="last">No events yet.</span>
+    <span class="grow"></span>
+    <button id="cal" disabled title="Asks the board to measure the background noise again. Keep the car undisturbed until it finishes.">Recalibrate silence</button>
+    <button id="reset">Reset counters</button>
+    <button id="csv" disabled>Download CSV</button>
+  </div>
+
+  <div class="logbox">
+    <table>
+      <thead><tr><th class="r">#</th><th>Time</th><th>Class</th><th class="r">Probability</th><th class="r">Board no.</th></tr></thead>
+      <tbody id="log"></tbody>
+    </table>
+    <div id="empty" class="empty">Events detected by the board appear here, newest first.</div>
+  </div>
+
+  <p class="note">One board at a time. The page only listens to the board over Bluetooth: nothing is stored or sent elsewhere,
+    and the event list is lost when the page is closed (use “Download CSV” to keep it).</p>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var NUS = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+  var RX = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';     // page -> board (commands)
+  var TX = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';     // board -> page (event lines)
+  var TEXT = '6e400004-b5a3-f393-e0a9-e50e24dcca9e';   // board -> page (text lines, used for CAL:END)
+  var LIT_MS = 3000, RETRY_MS = 3000, CAL_MAX_MS = 30000, MAX_ROWS = 500;
+
+  // names sent by the board -> names shown
+  var WIRE = { SUSP: 'SUSPICIOUS', MCONT: 'MULTICONTACT', MIMP: 'MULTIIMPACT' };
+  var COLORS = { CONTACT: '#F77F00', IMPACT: '#E63946', PERSON: '#00C2E0', SCRATCH: '#A78BFA', SUSPICIOUS: '#2DC653',
+                 MULTICONTACT: '#FFD43B', MULTIIMPACT: '#FF6B81' };
+  var START = ['CONTACT', 'IMPACT', 'PERSON', 'SCRATCH', 'SUSPICIOUS'];
+
+  var $ = function (id) { return document.getElementById(id); };
+  var dec = new TextDecoder(), enc = new TextEncoder();
+  var dev = null, tx = null, rx = null, tc = null, gen = 0, connected = false, wanted = false;
+  var buf = '', textBuf = '', calTimer = 0;
+  var tiles = {}, events = [], seq = 0;
+
+  function color(c) { return COLORS[c] || '#8FA3B0'; }
+  function two(n) { return (n < 10 ? '0' : '') + n; }
+  function clock(d) { return two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds()) + '.' + ('00' + d.getMilliseconds()).slice(-3); }
+
+  function tile(c) {
+    if (tiles[c]) return tiles[c];
+    var t = document.createElement('div'); t.className = 'tile'; t.style.setProperty('--c', color(c));
+    var n = document.createElement('div'); n.className = 'n'; n.textContent = c;
+    var v = document.createElement('div'); v.className = 'v'; v.textContent = '0';
+    var l = document.createElement('div'); l.className = 'l';
+    t.appendChild(n); t.appendChild(v); t.appendChild(l); $('tiles').appendChild(t);
+    return (tiles[c] = { el: t, v: v, l: l, count: 0, timer: 0 });
+  }
+  START.forEach(tile);
+
+  function setState(kind, text) {
+    $('dot').className = 'dot' + (kind ? ' ' + kind : '');
+    $('board').textContent = dev ? (dev.name || 'Board') : 'No board';
+    $('state').textContent = text;
+    $('disconnect').disabled = !dev;
+    $('cal').disabled = !(connected && rx) || !!calTimer;
+  }
+
+  function addEvent(cls, p, boardNo) {
+    var now = new Date(), t = tile(cls);
+    seq++;
+    t.count++; t.v.textContent = t.count;
+    t.l.textContent = clock(now).slice(0, 8) + (isFinite(p) ? '  ·  p ' + p.toFixed(2) : '');
+    t.el.classList.add('lit'); clearTimeout(t.timer);
+    t.timer = setTimeout(function () { t.el.classList.remove('lit'); }, LIT_MS);
+    events.push({ n: seq, at: now, cls: cls, p: p, boardNo: boardNo, board: dev ? (dev.name || '') : '' });
+    $('last').innerHTML = '';
+    $('last').appendChild(document.createTextNode('Last event: '));
+    var b = document.createElement('b'); b.textContent = cls; $('last').appendChild(b);
+    $('last').appendChild(document.createTextNode((isFinite(p) ? '  ·  probability ' + p.toFixed(2) : '') + '  ·  ' + clock(now)));
+    var tr = document.createElement('tr');
+    function td(txt, r) { var d = document.createElement('td'); if (r) d.className = 'r'; d.textContent = txt; tr.appendChild(d); return d; }
+    td(seq, true); td(clock(now));
+    var c = td('');
+    var sw = document.createElement('span'); sw.className = 'sw'; sw.style.background = color(cls);
+    c.appendChild(sw); c.appendChild(document.createTextNode(cls));
+    td(isFinite(p) ? p.toFixed(4) : '', true); td(boardNo, true);
+    var log = $('log'); log.insertBefore(tr, log.firstChild);
+    while (log.children.length > MAX_ROWS) log.removeChild(log.lastChild);
+    $('empty').style.display = 'none'; $('csv').disabled = false;
+  }
+
+  // one line from the board: "E,<n>,<CLASS>,<p>"; anything else is ignored
+  function onLine(line) {
+    var p = line.replace(/[\0\r]/g, '').trim().split(',');
+    if (p.length < 3 || p[0] !== 'E' || !p[2]) return;
+    addEvent(WIRE[p[2]] || p[2], parseFloat(p[3]), p[1]);
+  }
+  function onData(g, chunk) {
+    if (g !== gen) return;
+    if (chunk.indexOf('\n') < 0 && !buf) { onLine(chunk); return; }   // one line per notification, with or without newline
+    var parts = (buf + chunk).split('\n'); buf = parts.pop().slice(-300);
+    parts.forEach(onLine);
+    if (buf && /^E,[^,]*,[^,]+,[\d.]+$/.test(buf.replace(/[\0\r]/g, '').trim())) { onLine(buf); buf = ''; }
+  }
+  function onText(g, chunk) {
+    if (g !== gen || !calTimer) return;
+    var parts = (textBuf + chunk).split('\n'); textBuf = parts.pop().slice(-300);
+    parts.forEach(function (l) { if (/^CAL:END/.test(l.trim())) calDone('Silence recalibrated.'); });
+  }
+
+  function connect() {
+    if (!dev) return;
+    var g = ++gen;
+    connected = false; buf = '';
+    setState('wait', 'Connecting…');
+    dev.gatt.connect().then(function (server) {
+      if (g !== gen) return null;
+      return server.getPrimaryService(NUS).then(function (svc) {
+        return Promise.all([svc.getCharacteristic(TX), svc.getCharacteristic(RX).catch(function () { return null; }),
+                            svc.getCharacteristic(TEXT).catch(function () { return null; })]);
+      }, function (e) { e.noService = true; throw e; });
+    }).then(function (ch) {
+      if (!ch || g !== gen) return null;
+      tx = ch[0]; rx = ch[1]; tc = ch[2];
+      tx.addEventListener('characteristicvaluechanged', function (ev) {
+        var v = ev.target.value; onData(g, dec.decode(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)));
+      });
+      if (tc) tc.addEventListener('characteristicvaluechanged', function (ev) {
+        var v = ev.target.value; onText(g, dec.decode(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)));
+      });
+      return tx.startNotifications().then(function () { return true; });
+    }).then(function (ok) {
+      if (!ok || g !== gen) return;
+      connected = true;
+      setState('ok', 'Connected, listening for events.');
+    }).catch(function (e) {
+      if (g !== gen) return;
+      connected = false;
+      setState('bad', e && e.noService ? 'This device does not have the VMS event service. Retrying…' : 'Board not reachable. Retrying…');
+      retry(g);
+    });
+  }
+  function retry(g) { setTimeout(function () { if (g === gen && wanted && dev && !connected) connect(); }, RETRY_MS); }
+
+  function onDisconnected() {
+    connected = false; tx = rx = tc = null;
+    if (calTimer) calDone('');
+    if (!wanted) return;
+    setState('wait', 'Connection lost. Reconnecting…');
+    retry(gen);
+  }
+
+  $('connect').addEventListener('click', function () {
+    navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'Vms' }], optionalServices: [NUS] }).then(function (d) {
+      if (dev && dev !== d) { wanted = false; gen++; try { dev.gatt.disconnect(); } catch (e) { /* nothing */ } }
+      if (dev !== d) { dev = d; dev.addEventListener('gattserverdisconnected', onDisconnected); }
+      wanted = true;
+      connect();
+    }).catch(function (e) {
+      if (e && e.name === 'NotFoundError') return;   // dialog closed without choosing
+      setState(dev && connected ? 'ok' : 'bad', 'Could not open the Bluetooth dialog: ' + (e && e.message ? e.message : e));
+    });
+  });
+  $('disconnect').addEventListener('click', function () {
+    wanted = false; gen++;
+    if (calTimer) calDone('');
+    try { if (dev && dev.gatt.connected) dev.gatt.disconnect(); } catch (e) { /* nothing */ }
+    connected = false; dev = null; tx = rx = tc = null;
+    setState('', 'Disconnected. Press “Connect board” to connect again.');
+  });
+
+  function calDone(msg) {
+    clearTimeout(calTimer); calTimer = 0;
+    if (tc) tc.stopNotifications().catch(function () { /* nothing */ });
+    if (msg) setState(connected ? 'ok' : 'wait', msg); else $('cal').disabled = !(connected && rx);
+  }
+  $('cal').addEventListener('click', function () {
+    if (!connected || !rx || calTimer) return;
+    if (!confirm('Recalibrate silence?\nKeep the car undisturbed until it finishes (a few seconds).')) return;
+    var g = gen; textBuf = '';
+    calTimer = setTimeout(function () { calDone(tc ? 'No answer from the board to the recalibration.' : 'Recalibration command sent.'); }, tc ? CAL_MAX_MS : 3000);
+    setState('wait', 'Recalibrating silence… keep the car undisturbed.');
+    (tc ? tc.startNotifications().catch(function () { /* nothing */ }) : Promise.resolve()).then(function () {
+      if (g !== gen || !rx) return;
+      var data = enc.encode('CAL:START\n');
+      return rx.writeValueWithResponse ? rx.writeValueWithResponse(data) : rx.writeValue(data);
+    }).catch(function () { calDone('The recalibration command could not be sent.'); });
+  });
+
+  $('reset').addEventListener('click', function () {
+    if (events.length && !confirm('Reset the counters and clear the event list?')) return;
+    events = []; seq = 0;
+    Object.keys(tiles).forEach(function (c) {
+      var t = tiles[c]; t.count = 0; t.v.textContent = '0'; t.l.textContent = ''; t.el.classList.remove('lit'); clearTimeout(t.timer);
+    });
+    $('log').innerHTML = ''; $('empty').style.display = ''; $('csv').disabled = true; $('last').textContent = 'No events yet.';
+  });
+
+  $('csv').addEventListener('click', function () {
+    var rows = ['n,date,time,class,probability,board_event_no,board'];
+    events.forEach(function (e) {
+      var d = e.at;
+      rows.push([e.n, d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()), clock(d), e.cls,
+                 isFinite(e.p) ? e.p.toFixed(4) : '', e.boardNo, e.board].join(','));
+    });
+    var d = new Date();
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([rows.join('\r\n') + '\r\n'], { type: 'text/csv' }));
+    a.download = 'vms_events_' + d.getFullYear() + two(d.getMonth() + 1) + two(d.getDate()) + '_' + two(d.getHours()) + two(d.getMinutes()) + two(d.getSeconds()) + '.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+  });
+
+  window.addEventListener('beforeunload', function (e) { if (events.length) { e.preventDefault(); e.returnValue = ''; } });
+  if (!navigator.bluetooth) { $('nobt').style.display = 'block'; $('connect').disabled = true; setState('bad', 'Bluetooth is not available in this browser.'); }
+})();
+</script>
+</body>
+</html>
