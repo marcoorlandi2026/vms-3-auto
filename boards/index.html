@@ -169,6 +169,17 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
 <div id="setPage" class="setpage" hidden>
   <div class="setbar"><button id="setBack">← Indietro</button><h2 id="setTitle">Impostazioni</h2></div>
   <div class="setcard">
+    <h3 id="chTitle"></h3>
+    <label class="setopt"><input type="radio" name="chan" id="chBt" value="bt"> <span id="chBtLbl"></span></label>
+    <label class="setopt" style="margin-top:8px"><input type="radio" name="chan" id="chMq" value="mqtt"> <span id="chMqLbl"></span></label>
+    <div id="mqBox" hidden>
+      <div class="setsave"><input id="mqUrl" type="text" autocomplete="off" spellcheck="false"></div>
+      <div class="setsave"><input id="mqUser" type="text" autocomplete="username"><input id="mqPass" type="password" autocomplete="current-password"><button id="mqGo" type="button"></button></div>
+      <p class="thmsg" id="mqMsg"></p>
+    </div>
+    <p class="setnote" id="chNote"></p>
+  </div>
+  <div class="setcard">
     <h3 id="showTitle"></h3>
     <div class="showlist" id="showList"></div>
     <p class="setnote" id="showNote"></p>
@@ -209,6 +220,12 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
   <div class="setcard"><div class="thgrp" id="dgFlowTitle"></div><div id="dgFlow"></div></div>
   <div class="setcard"><div class="thgrp" id="dgCandTitle"></div><div id="dgCand" style="overflow:auto"></div></div>
   <div class="setcard"><p class="setnote" id="dgNote" style="margin:0;white-space:pre-line"></p></div>
+</div>
+
+<!-- 09/12: scelta della scheda tra quelle viste sul server MQTT -->
+<div id="mqPick" class="setpage" hidden style="z-index:25">
+  <div class="setbar"><button id="mqPickBack"></button><h2 id="mqPickTitle"></h2></div>
+  <div class="setcard"><p class="thmsg" id="mqPickMsg"></p><div id="mqPickList"></div></div>
 </div>
 
 <div id="thPage" class="setpage" hidden>
@@ -413,6 +430,32 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
     'thp.none_percentile': ['Percentile del fondo NONE', 'NONE background percentile', 'NONE 배경 백분위수'],
     'thp.none_min_modalities': ['Sensori sopra il fondo insieme (1-3)', 'Sensors above background together (1-3)', '동시에 배경을 넘는 센서 수 (1-3)'],
     'forget.ask': ['Scollegare la scheda {0} da questo riquadro?', 'Disconnect board {0} from this panel?', '이 패널에서 보드 {0}의 연결을 해제할까요?'],
+    'ch.title': ['Canale degli eventi', 'Event channel', '이벤트 채널'],
+    'ch.bt': ['Bluetooth (scheda vicina a questo dispositivo)', 'Bluetooth (board near this device)', '블루투스 (보드가 이 기기 근처)'],
+    'ch.mqtt': ['MQTT (da remoto, tramite il telefono gateway)', 'MQTT (remote, through the gateway phone)', 'MQTT (원격, 게이트웨이 휴대폰 경유)'],
+    'ch.note': ['Con MQTT gli eventi arrivano da Internet: la scheda è collegata al telefono gateway, non a questo dispositivo. Soglie, diagnosi e muto sulla scheda funzionano solo con Bluetooth. La password resta in questo browser.',
+      'With MQTT the events arrive over the Internet: the board is connected to the gateway phone, not to this device. Thresholds, diagnostics and board mute work only with Bluetooth. The password stays in this browser.',
+      'MQTT에서는 이벤트가 인터넷으로 도착합니다. 보드는 이 기기가 아니라 게이트웨이 휴대폰에 연결됩니다. 임계값, 진단, 보드 음소거는 블루투스에서만 동작합니다. 비밀번호는 이 브라우저에 저장됩니다.'],
+    'mq.url': ['Indirizzo del server', 'Server address', '서버 주소'],
+    'mq.user': ['Utente', 'User', '사용자'],
+    'mq.pass': ['Password', 'Password', '비밀번호'],
+    'mq.go': ['Collega', 'Connect', '연결'],
+    'mq.needpass': ['Scrivi la password e premi Collega.', 'Enter the password and press Connect.', '비밀번호를 입력하고 연결을 누르세요.'],
+    'mq.connecting': ['collegamento al server…', 'connecting to the server…', '서버에 연결 중…'],
+    'mq.ok': ['Collegato al server.', 'Connected to the server.', '서버에 연결됨.'],
+    'mq.badpass': ['Utente o password sbagliati.', 'Wrong user or password.', '사용자 또는 비밀번호가 틀렸습니다.'],
+    'mq.nolib': ['Libreria MQTT non caricata.', 'MQTT library not loaded.', 'MQTT 라이브러리를 불러오지 못했습니다.'],
+    'mq.off': ['MQTT non collegato: apri le impostazioni', 'MQTT not connected: open the settings', 'MQTT 연결 안 됨: 설정을 여세요'],
+    'mq.choose': ['tocca qui per scegliere la scheda', 'tap here to choose the board', '여기를 눌러 보드를 선택하세요'],
+    'mq.wait': ['in attesa di notizie dalla scheda', 'waiting for news from the board', '보드 소식을 기다리는 중'],
+    'mq.live': ['collegata via MQTT · {0}', 'connected via MQTT · {0}', 'MQTT로 연결됨 · {0}'],
+    'mq.boardoff': ['scheda non collegata al gateway {0}', 'board not connected to gateway {0}', '보드가 게이트웨이 {0}에 연결되지 않음'],
+    'mq.gwoff': ['gateway {0} spento o senza rete', 'gateway {0} off or without network', '게이트웨이 {0} 꺼짐 또는 네트워크 없음'],
+    'mq.notup': ['Server MQTT non collegato: apri le impostazioni.', 'MQTT server not connected: open the settings.', 'MQTT 서버 연결 안 됨: 설정을 여세요.'],
+    'mq.noboards': ['Nessuna scheda vista finora sul server.', 'No board seen on the server yet.', '서버에서 아직 보드가 보이지 않습니다.'],
+    'mq.pick': ['Scegli la scheda', 'Choose the board', '보드 선택'],
+    'mq.pick_on': ['collegata', 'connected', '연결됨'],
+    'mq.pick_off': ['non collegata', 'not connected', '연결 안 됨'],
     'set.title': ['Impostazioni', 'Settings', '설정'],
     'set.back': ['← Indietro', '← Back', '← 뒤로'],
     'set.merge': ['Unisci MULTICONTACT in CONTACT e MULTIIMPACT in IMPACT', 'Merge MULTICONTACT into CONTACT and MULTIIMPACT into IMPACT',
@@ -468,11 +511,17 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
   // impostazione dell'ingranaggio: quali riquadri si vedono (sempre almeno uno; di default tutti e tre)
   var show = DEFAULT_CARS.map(function (c, i) { return saved.show && saved.show[i] !== undefined ? saved.show[i] !== false : i < 2; });   // di partenza due riquadri
   if (!show.some(Boolean)) show = DEFAULT_CARS.map(function () { return true; });
+  // 09/12: canale degli eventi, 'bt' (Bluetooth diretto) o 'mqtt' (da remoto, tramite il telefono gateway)
+  var chan = saved.chan === 'mqtt' ? 'mqtt' : 'bt';
+  var mq = { url: saved.mq_url || 'wss://vps-2ce6561f.vps.ovh.ca/mqtt', user: saved.mq_user || 'vms-web', pass: saved.mq_pass || '',
+    c: null, up: false, boards: {}, gws: {} };
+  var mqPickSlot = null;
   function save() {
     try {
       localStorage.setItem(STORE, JSON.stringify({
         lang: LANGS[lang][0], merge: merge, show: show, gap_s: gapS,
-        slots: slots.map(function (s) { return { car: s.car, id: s.devId, name: s.devName }; })
+        chan: chan, mq_url: mq.url, mq_user: mq.user, mq_pass: mq.pass,
+        slots: slots.map(function (s) { return { car: s.car, id: s.devId, name: s.devName, mq: s.mqName }; })
       }));
     } catch (e) { /* niente */ }
   }
@@ -501,7 +550,7 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
   function buildSlot(i) {
     var sv = (saved.slots || [])[i] || {};
     var s = {
-      i: i, devId: sv.id || '', devName: sv.name || '', version: '',
+      i: i, devId: sv.id || '', devName: sv.name || '', version: '', mqName: sv.mq || '',
       dev: null, rx: null, tx: null, tc: null, gen: 0, connected: false, kind: 0, calAt: 0, calHeard: false, textBuf: '',
       verAt: 0, textOn: false, parAt: 0, parThen: null, parSending: false, params: null, muteHeld: false, muteTail: 0, muteSent: 0,
       redir: i === REDIR_SLOT, dmgView: DMG_ALL || i === DMG_SLOT, dmgSplit: DMG_SPLIT && (DMG_ALL || i === DMG_SLOT), lastEvAt: 0,
@@ -527,7 +576,8 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
     s.calBtn.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     head.appendChild(s.chip); head.appendChild(htxt); head.appendChild(s.dot);   // 08/12: niente pulsante «Silenzio»
     bindChip(s);
-    onPress(head, function () { chooseBoard(s); }, function () { forget(s); });
+    onPress(head, function () { if (chan === 'mqtt') mqChoose(s); else chooseBoard(s); },
+      function () { if (chan === 'mqtt') mqForget(s); else forget(s); });
     card.appendChild(head);
     var rows = el('div', 'rows'), row1 = el('div', 'row');
     s.row1 = row1;
@@ -559,12 +609,12 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
     s.card.style.setProperty('--car', cc[0]);
     s.card.style.setProperty('--carfg', cc[1]);
     s.chip.textContent = s.car || '?';
-    s.boardEl.textContent = s.devId ? (s.devName || '?') : T('board.none');
+    s.boardEl.textContent = boardName(s);
     var wrong = wrongFirmware(s);
     if (s.showChip) {   // stessa auto nella pagina delle impostazioni
       s.showChip.textContent = s.car || '?';
       s.showChip.style.background = cc[0]; s.showChip.style.color = cc[1];
-      s.showBoard.textContent = s.devId ? (s.devName || '?') : T('board.none');
+      s.showBoard.textContent = boardName(s);
     }
     var mt = muteLeft(s);
     // muto (Marco, 11/11): unico segno il bordino bianco intorno al nome; nessuna scritta, box come sempre
@@ -952,7 +1002,7 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
   function logEvent(s, ev, note) {
     var d = ev.at, p = ev.p;
     var row = [d.toISOString(), hms(d) + '.' + String(d.getMilliseconds() + 1000).slice(1),
-      s.car, s.devName || '', s.version || '', p[1] || '', p[2] || '', p.length >= 4 ? p[3] : '', ev.label || '', ev.pdmg || '', ev.route || '', note || ''];
+      s.car, (chan === 'mqtt' ? s.mqName : s.devName) || '', s.version || '', p[1] || '', p[2] || '', p.length >= 4 ? p[3] : '', ev.label || '', ev.pdmg || '', ev.route || '', note || ''];
     evlog.push(row);
     logButtons();
     return row;
@@ -1359,6 +1409,7 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
     document.getElementById('showTitle').textContent = T('set.show');
     document.getElementById('showNote').textContent = T('set.show_note');
     document.getElementById('gapTitle').textContent = T('gap.title');
+    chanLang();
     document.getElementById('gapLbl').textContent = T('gap.lbl');
     document.getElementById('gapNote').textContent = T('gap.note');
     document.getElementById('logTitle').textContent = T('log.title');
@@ -1380,7 +1431,7 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
     document.getElementById('helpTitle').textContent = T('help.title');
     document.getElementById('helpTxt').textContent = T('help');
     var b = document.getElementById('banner');
-    var msg = !window.isSecureContext ? T('nosecure') : !navigator.bluetooth ? T('nobt') : '';
+    var msg = chan === 'mqtt' ? '' : !window.isSecureContext ? T('nosecure') : !navigator.bluetooth ? T('nobt') : '';
     b.textContent = msg; b.hidden = !msg;
     slots.forEach(render);
   }
@@ -1569,6 +1620,169 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
     setInterval(dgTick, 2000);
   }
 
+  // ------------------------------------------------------------------ canale MQTT (09/12/2026)
+  function boardName(s) {
+    if (chan === 'mqtt') return s.mqName || T('board.none');
+    return s.devId ? (s.devName || '?') : T('board.none');
+  }
+  function mqSay(m) { document.getElementById('mqMsg').textContent = m || ''; }
+  function mqLoad(then) {
+    if (window.mqtt) { then(); return; }
+    var sc = document.createElement('script');
+    sc.src = 'mqtt.min.js';
+    sc.onload = then;
+    sc.onerror = function () { mqSay(T('mq.nolib')); };
+    document.head.appendChild(sc);
+  }
+  function mqStop() {
+    if (mq.c) { try { mq.c.end(true); } catch (e) { /* niente */ } }
+    mq.c = null; mq.up = false;
+  }
+  function mqStart() {
+    mqStop();
+    if (chan !== 'mqtt') return;
+    if (!mq.pass) { mqSay(T('mq.needpass')); mqStates(); return; }
+    mqSay(T('mq.connecting'));
+    mqLoad(function () {
+      if (chan !== 'mqtt' || mq.c) return;
+      var c = window.mqtt.connect(mq.url, { username: mq.user, password: mq.pass, clientId: 'boards-' + Math.random().toString(16).slice(2, 10),
+        clean: true, keepalive: 30, reconnectPeriod: 4000, connectTimeout: 12000 });
+      mq.c = c;
+      mqStates();
+      c.on('connect', function () { if (mq.c !== c) return; mq.up = true; mqSay(T('mq.ok')); c.subscribe('vms/#', { qos: 1 }); mqStates(); });
+      c.on('close', function () { if (mq.c !== c) return; mq.up = false; mqStates(); });
+      c.on('error', function (e) {
+        if (mq.c !== c) return;
+        var m = String((e && e.message) || e);
+        if (/not authori|bad user/i.test(m)) { mqStop(); mqSay(T('mq.badpass')); mqStates(); }
+        else mqSay(T('st.error', [m]));
+      });
+      c.on('message', function (topic, payload) { if (mq.c === c) mqMessage(topic, payload.toString()); });
+    });
+    mqStates();
+  }
+  function mqSlot(name) {
+    for (var i = 0; i < slots.length; i++) if (slots[i].mqName === name) return slots[i];
+    return null;
+  }
+  function mqMessage(topic, text) {
+    var j;
+    try { j = JSON.parse(text); } catch (e) { return; }
+    var p = topic.split('/');
+    if (p.length !== 4 || !j) return;
+    if (p[1] === 'gateway' && p[3] === 'status') { mq.gws[p[2]] = j; mqStates(); return; }
+    if (p[1] !== 'board') return;
+    var b = mq.boards[p[2]] = mq.boards[p[2]] || { name: p[2] };
+    var s = mqSlot(p[2]);
+    if (j.fw && j.fw !== 'test') b.fw = String(j.fw);
+    if (p[3] === 'status') {
+      b.st = j;
+      if (s) mqState(s);
+      if (!document.getElementById('mqPick').hidden) mqPickDraw();
+      return;
+    }
+    if (p[3] !== 'event' || !s) return;
+    if (b.fw && s.version !== b.fw) s.version = b.fw;
+    onLine(s, s.gen, 'E,' + j.seq + ',' + j['class'] + ',' + Number(j.p).toFixed(2));
+  }
+  // stato del riquadro con MQTT: dal server, dal gateway e dalla scheda (s.connected resta falso: e' del Bluetooth)
+  function mqState(s) {
+    if (chan !== 'mqtt') return;
+    var b = s.mqName ? mq.boards[s.mqName] : null, st = b && b.st, g = st && st.gw ? mq.gws[st.gw] : null;
+    if (b && b.fw) s.version = b.fw;
+    if (!mq.up) setState(s, mq.c ? 1 : 0, mq.c ? 'mq.connecting' : 'mq.off');
+    else if (!s.mqName) setState(s, 0, 'mq.choose');
+    else if (!st) setState(s, 1, 'mq.wait');
+    else if (g && g.state !== 'online') setState(s, 0, 'mq.gwoff', [st.gw]);
+    else if (st.state === 'connected') setState(s, 2, 'mq.live', [st.gw || '']);
+    else setState(s, 0, 'mq.boardoff', [st.gw || '']);
+  }
+  function mqStates() { if (chan === 'mqtt') slots.forEach(mqState); }
+  function mqChoose(s) {
+    if (!mq.up) { toast(T('mq.notup')); return; }
+    mqPickSlot = s;
+    mqPickDraw();
+    document.getElementById('mqPick').hidden = false;
+  }
+  function mqPickDraw() {
+    var box = document.getElementById('mqPickList'), names = Object.keys(mq.boards).sort();
+    box.innerHTML = '';
+    document.getElementById('mqPickMsg').textContent = names.length ? '' : T('mq.noboards');
+    names.forEach(function (n) {
+      var b = mq.boards[n], on = b.st && b.st.state === 'connected';
+      var bt = el('button', 'setlink', n + (b.fw ? '  ·  ' + b.fw : '') + '  ·  ' + T(on ? 'mq.pick_on' : 'mq.pick_off'));
+      bt.type = 'button';
+      bt.style.marginTop = '8px';
+      bt.addEventListener('click', function () {
+        var s = mqPickSlot;
+        if (!s) return;
+        slots.forEach(function (o) {   // una scheda sta su un solo riquadro
+          if (o !== s && o.mqName === n) { o.mqName = ''; o.version = ''; clearCounts(o); mqState(o); }
+        });
+        s.mqName = n; s.version = ''; clearCounts(s);
+        save();
+        mqState(s);
+        document.getElementById('mqPick').hidden = true;
+      });
+      box.appendChild(bt);
+    });
+  }
+  function mqForget(s) {
+    if (!s.mqName || !confirm(T('forget.ask', [s.mqName]))) return;
+    s.mqName = ''; s.version = '';
+    save();
+    mqState(s);
+  }
+  function setChan(c) {
+    if (c === chan) return;
+    chan = c;
+    save();
+    slots.forEach(function (s) { s.version = ''; clearCounts(s); });
+    if (chan === 'mqtt') {
+      slots.forEach(function (s) { detach(s); });
+      mqStart();
+    } else {
+      mqStop();
+      slots.forEach(function (s) { setState(s, 0, s.devId ? 'st.repick' : 'st.choose'); });
+      reattach();
+    }
+    chanUi();
+    applyLang();
+  }
+  function chanUi() {
+    document.getElementById('chBt').checked = chan === 'bt';
+    document.getElementById('chMq').checked = chan === 'mqtt';
+    document.getElementById('mqBox').hidden = chan !== 'mqtt';
+  }
+  function chanLang() {
+    document.getElementById('chTitle').textContent = T('ch.title');
+    document.getElementById('chBtLbl').textContent = T('ch.bt');
+    document.getElementById('chMqLbl').textContent = T('ch.mqtt');
+    document.getElementById('chNote').textContent = T('ch.note');
+    document.getElementById('mqUrl').placeholder = T('mq.url');
+    document.getElementById('mqUser').placeholder = T('mq.user');
+    document.getElementById('mqPass').placeholder = T('mq.pass');
+    document.getElementById('mqGo').textContent = T('mq.go');
+    document.getElementById('mqPickBack').textContent = T('set.back');
+    document.getElementById('mqPickTitle').textContent = T('mq.pick');
+  }
+  function chanInit() {
+    document.getElementById('mqUrl').value = mq.url;
+    document.getElementById('mqUser').value = mq.user;
+    document.getElementById('mqPass').value = mq.pass;
+    document.getElementById('chBt').addEventListener('change', function () { setChan('bt'); });
+    document.getElementById('chMq').addEventListener('change', function () { setChan('mqtt'); });
+    document.getElementById('mqGo').addEventListener('click', function () {
+      mq.url = document.getElementById('mqUrl').value.trim() || mq.url;
+      mq.user = document.getElementById('mqUser').value.trim();
+      mq.pass = document.getElementById('mqPass').value;
+      save();
+      mqStart();
+    });
+    document.getElementById('mqPickBack').addEventListener('click', function () { document.getElementById('mqPick').hidden = true; });
+    chanUi();
+  }
+
   function init() {
     setsSeed();
     var sel = document.getElementById('lang');
@@ -1652,7 +1866,8 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
     document.addEventListener('visibilitychange', wake);
     document.addEventListener('pointerdown', wake);
     wake();
-    reattach();
+    chanInit();
+    if (chan === 'mqtt') { mqStart(); mqStates(); } else reattach();
   }
   init();
 })();
