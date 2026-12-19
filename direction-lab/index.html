@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VMS · Direction lab</title>
+<!-- VMS direction lab (19/12/2026, experimental). One IC6A board over Bluetooth LE (Nordic UART Service).
+     For the experimental firmware 6.6-dir1-f: reads the text channel 6e400004 and uses the line
+       DIR,<t_s>,<IMPACT|SCRATCH>,<p_class>,<BMW|KIA>,<peak_mg>,<zoneACC>,<4 p>,<zoneMIC>,<4 p>,<zoneALL>,<4 p>
+     (p order: front, rear, driver side, passenger side; zone NA when the accelerometer window is missing).
+     Board parameters used: impact_min, scratch_min, dir_car (P?, P:<name>=<value>, P:DEFAULT).
+     Self-contained: no external files, nothing is sent anywhere. -->
+<style>
+  :root {
+    --bg: #0f1418; --panel: #182026; --line: #2a353d; --text: #e9eef2; --dim: #93a1ab; --car: #25313a;
+    --ok: #2dc653; --warn: #f4a024; --bad: #e5484d; --accent: #3b9eff; --impact: #E63946; --scratch: #A78BFA;
+  }
+  @media (prefers-color-scheme: light) {
+    :root { --bg: #f3f5f7; --panel: #ffffff; --line: #d6dde3; --text: #14202a; --dim: #5c6b77; --car: #e4e9ee; }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.4 system-ui, "Segoe UI", Roboto, sans-serif; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 14px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 12px; }
+  h1 { font-size: 20px; margin: 0; font-weight: 650; }
+  .grow { flex: 1 1 auto; }
+  button { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+           padding: 9px 14px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; border-color: var(--line); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .status { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; background: var(--panel); border: 1px solid var(--line);
+            border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; min-height: 46px; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--dim); flex: none; }
+  .dot.ok { background: var(--ok); } .dot.wait { background: var(--warn); } .dot.bad { background: var(--bad); }
+  #board { font-weight: 600; } #state, #fw { color: var(--dim); }
+  .main { display: grid; grid-template-columns: minmax(280px, 400px) 1fr; gap: 12px; margin-bottom: 12px; }
+  @media (max-width: 760px) { .main { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+  .panel h2 { font-size: 13px; letter-spacing: .05em; text-transform: uppercase; color: var(--dim); margin: 0 0 8px; font-weight: 650; }
+  svg { display: block; width: 100%; height: auto; }
+  .zone { fill: var(--car); stroke: var(--line); stroke-width: 2; transition: fill .25s; }
+  .zone.lit { fill: var(--impact); }
+  .zone.lit.low { fill: var(--warn); }
+  .zl { font-size: 15px; font-weight: 700; fill: var(--text); text-anchor: middle; pointer-events: none; }
+  .zc { font-size: 26px; font-weight: 700; fill: var(--text); text-anchor: middle; font-variant-numeric: tabular-nums; pointer-events: none; }
+  .cab { fill: var(--panel); stroke: var(--line); stroke-width: 2; }
+  .wheel { fill: var(--dim); }
+  .hint { font-size: 12px; fill: var(--dim); text-anchor: middle; }
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+  .tile { border-radius: 12px; padding: 12px; background: var(--panel); border: 2px solid var(--c); text-align: center; transition: background .25s; }
+  .tile .n { font-size: 14px; font-weight: 700; letter-spacing: .04em; color: var(--c); }
+  .tile .v { font-size: 42px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
+  .tile .l { font-size: 12.5px; color: var(--dim); min-height: 18px; font-variant-numeric: tabular-nums; }
+  .tile.lit { background: var(--c); color: #10161a; } .tile.lit .n, .tile.lit .l { color: #10161a; }
+  #lastbox { font-size: 15px; min-height: 150px; }
+  .ans { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  @media (max-width: 560px) { .ans { grid-template-columns: 1fr; } }
+  .an { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  .an.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .an h3 { margin: 0; font-size: 12px; letter-spacing: .05em; text-transform: uppercase; color: var(--dim); font-weight: 650; }
+  .an .z { font-size: 19px; font-weight: 700; min-height: 27px; margin-bottom: 4px; }
+  .an .pb { grid-template-columns: 74px 1fr 36px; gap: 6px; font-size: 12.5px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; padding: 8px 12px; background: var(--panel); }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button.on { background: var(--accent); color: #fff; font-weight: 600; }
+  .ctl { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 22px; margin-bottom: 12px; }
+  @media (max-width: 760px) { .ctl { grid-template-columns: 1fr; } }
+  .row { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; }
+  .row .k { font-size: 13px; letter-spacing: .05em; text-transform: uppercase; color: var(--dim); font-weight: 650; min-width: 150px; }
+  .row input[type=range] { flex: 1 1 160px; min-width: 120px; accent-color: var(--accent); }
+  .row .val { font-size: 20px; font-weight: 700; min-width: 48px; text-align: right; font-variant-numeric: tabular-nums; }
+  select { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  #thrnow { color: var(--dim); font-size: 13.5px; grid-column: 1 / -1; }
+  #lastcls { font-size: 30px; font-weight: 700; line-height: 1.2; }
+  #lastzone { font-size: 22px; font-weight: 650; }
+  #lastinfo { color: var(--dim); font-size: 13.5px; margin: 2px 0 8px; font-variant-numeric: tabular-nums; }
+  .pb { display: grid; grid-template-columns: 130px 1fr 48px; gap: 8px; align-items: center; font-size: 13.5px; margin: 3px 0; font-variant-numeric: tabular-nums; }
+  .pb .t { height: 9px; background: var(--car); border-radius: 2px; overflow: hidden; }
+  .pb .t i { display: block; height: 9px; background: var(--accent); width: 0; }
+  .pb.win { font-weight: 700; }
+  .badge { display: inline-block; font-size: 12px; font-weight: 650; border-radius: 6px; padding: 1px 7px; margin-left: 8px; background: var(--warn); color: #10161a; vertical-align: middle; }
+  .thr { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 12px; }
+  .thr h2 { margin: 0; }
+  .thr input[type=range] { flex: 1 1 220px; min-width: 160px; accent-color: var(--accent); }
+  #thrval { font-size: 22px; font-weight: 700; min-width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
+  #thrnow { color: var(--dim); font-size: 13.5px; flex-basis: 100%; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 12px; }
+  label.sw { color: var(--dim); font-size: 14px; display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+  .logbox { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: auto; max-height: 42vh; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { position: sticky; top: 0; background: var(--panel); color: var(--dim); font-weight: 600; }
+  td.r, th.r { text-align: right; }
+  .sq { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 7px; }
+  .empty { padding: 18px; color: var(--dim); text-align: center; }
+  .note { color: var(--dim); font-size: 13px; margin-top: 12px; }
+  #nobt { display: none; background: var(--panel); border: 1px solid var(--bad); border-radius: 8px; padding: 12px 14px; margin-bottom: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>VMS · Direction lab <span style="font-size:13px;color:var(--dim);font-weight:500">experimental</span></h1>
+    <span class="grow"></span>
+    <button id="connect" class="primary">Connect board</button>
+    <button id="disconnect" disabled>Disconnect</button>
+  </header>
+
+  <div id="nobt">This browser has no Web Bluetooth. Use Chrome or Edge on a Windows PC, a Mac or an Android phone
+    (on iPhone / iPad use the Bluefy browser), with Bluetooth switched on.</div>
+
+  <div class="status"><span id="dot" class="dot"></span><span id="board">No board</span><span id="state">Press “Connect board” and pick the board (its name starts with Vms).</span><span class="grow"></span><span id="fw"></span></div>
+
+  <div class="main">
+    <div class="panel">
+      <h2 id="cartitle">Where the event was located</h2>
+      <svg id="car" viewBox="0 0 300 470" role="img" aria-label="Car seen from above with four zones">
+        <text class="hint" x="150" y="14">front of the car</text>
+        <path id="zFRONT" class="zone" d="M70 24 H230 Q250 24 250 44 V120 H50 V44 Q50 24 70 24 Z"/>
+        <path id="zLEFT" class="zone" d="M50 126 H112 V344 H50 Z"/>
+        <path id="zRIGHT" class="zone" d="M188 126 H250 V344 H188 Z"/>
+        <path id="zREAR" class="zone" d="M50 350 H250 V426 Q250 446 230 446 H70 Q50 446 50 426 Z"/>
+        <rect class="cab" x="118" y="126" width="64" height="218" rx="10"/>
+        <rect class="wheel" x="36" y="70" width="12" height="44" rx="4"/><rect class="wheel" x="252" y="70" width="12" height="44" rx="4"/>
+        <rect class="wheel" x="36" y="356" width="12" height="44" rx="4"/><rect class="wheel" x="252" y="356" width="12" height="44" rx="4"/>
+        <text class="zl" x="150" y="62">FRONT</text><text id="cFRONT" class="zc" x="150" y="96">0</text>
+        <text class="zl" x="150" y="388">REAR</text><text id="cREAR" class="zc" x="150" y="422">0</text>
+        <text id="lLEFT" class="zl" x="86" y="252" transform="rotate(-90 86 252)">DRIVER SIDE</text><text id="cLEFT" class="zc" x="81" y="162">0</text>
+        <text id="lRIGHT" class="zl" x="214" y="252" transform="rotate(90 214 252)">PASSENGER SIDE</text><text id="cRIGHT" class="zc" x="219" y="162">0</text>
+        <text class="hint" x="150" y="464">rear of the car</text>
+      </svg>
+    </div>
+    <div>
+      <div id="tiles" class="tiles"></div>
+      <div class="panel" id="lastbox">
+        <h2>Last event</h2>
+        <div id="lastcls">—</div>
+        <div id="lastinfo">No events yet.</div>
+        <div class="ans" id="ans"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel ctl">
+    <div class="row"><span class="k">IMPACT threshold</span><input type="range" id="thrI" min="0" max="1" step="0.01" value="0" disabled aria-label="IMPACT threshold"><span class="val" id="valI">0.00</span></div>
+    <div class="row"><span class="k">SCRATCH threshold</span><input type="range" id="thrS" min="0" max="1" step="0.01" value="0" disabled aria-label="SCRATCH threshold"><span class="val" id="valS">0.00</span></div>
+    <div class="row"><span class="k">Car model</span><select id="carsel" disabled aria-label="Car model"><option value="0">BMW</option><option value="1">Kia</option></select>
+      <span class="grow"></span><button id="thrset" disabled>Apply thresholds</button><button id="thrdef" disabled title="Thresholds 0, car BMW">Default</button></div>
+    <div class="row"><span class="k">Answer on the car</span><span class="seg" id="seg"><button data-m="0">Accelerometer only</button><button data-m="1">Microphones only</button><button data-m="2" class="on">All sensors</button></span></div>
+    <span id="thrnow">Connect a board to read its settings.</span>
+  </div>
+
+  <div class="bar">
+    <label class="sw"><input type="checkbox" id="rhd"> Right-hand drive car (driver on the right)</label>
+    <span class="grow"></span>
+    <button id="reset">Reset counters</button>
+    <button id="csv" disabled>Download CSV</button>
+  </div>
+
+  <div class="logbox">
+    <table>
+      <thead><tr><th class="r">#</th><th>Time</th><th>Class</th><th class="r">Class score</th><th>Accelerometer only</th><th>Microphones only</th><th>All sensors</th><th>Agree</th><th class="r">Peak mg</th><th>Car</th></tr></thead>
+      <tbody id="log"></tbody>
+    </table>
+    <div id="empty" class="empty">Events detected by the board appear here, newest first.</div>
+  </div>
+
+  <p class="note">For the experimental firmware 6.6-dir1-f (classification identical to 6.6-scr3-f). After an IMPACT or a SCRATCH
+    whose class score reaches its threshold, the board sends three separate answers on the zone: accelerometer only,
+    microphones only, all sensors together. Events below the threshold are ignored by the board and do not appear here.
+    The zone models were trained on hand-made and cage strikes of the selected car; no scratch was used for training,
+    so the zone of a SCRATCH is an extrapolation. Scores are model scores, not calibrated probabilities.
+    Thresholds and car go back to the defaults when the board is powered off. Nothing is stored or sent elsewhere.</p>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var NUS = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+  var RX = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';     // page -> board (commands)
+  var TX = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';     // board -> page (HELLO and short event lines)
+  var TEXT = '6e400004-b5a3-f393-e0a9-e50e24dcca9e';   // board -> page (same text lines as the UART: EVT, LOC, ...)
+  var LIT_MS = 3000, RETRY_MS = 3000, MAX_ROWS = 500;
+  var ZONES = ['FRONT', 'REAR', 'DRIVER_SIDE', 'PASSENGER_SIDE'];
+  var ZNAME = { FRONT: 'Front', REAR: 'Rear', DRIVER_SIDE: 'Driver side', PASSENGER_SIDE: 'Passenger side' };
+  var ZSHORT = ['Front', 'Rear', 'Driver', 'Passenger'];
+  var MODELS = ['Accelerometer only', 'Microphones only', 'All sensors'];
+  var COLORS = { IMPACT: '#E63946', SCRATCH: '#A78BFA' };
+
+  var $ = function (id) { return document.getElementById(id); };
+  var dec = new TextDecoder(), enc = new TextEncoder();
+  var rx = null, board = {}, busy = 0, wq = Promise.resolve(), view = 2, last = null;
+  var dev = null, gen = 0, connected = false, wanted = false, hasText = false;
+  var buf = '', hbuf = '';
+  var tiles = {}, events = [], seq = 0, ztimer = 0;
+
+  function two(n) { return (n < 10 ? '0' : '') + n; }
+  function clock(d) { return two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds()) + '.' + ('00' + d.getMilliseconds()).slice(-3); }
+  function num(x, n) { return isFinite(x) ? x.toFixed(n) : ''; }
+  function side(z) { var r = $('rhd').checked; return z === 'DRIVER_SIDE' ? (r ? 'RIGHT' : 'LEFT') : z === 'PASSENGER_SIDE' ? (r ? 'LEFT' : 'RIGHT') : z; }
+
+  function tile(c) {
+    if (tiles[c]) return tiles[c];
+    var t = document.createElement('div'); t.className = 'tile'; t.style.setProperty('--c', COLORS[c] || '#8FA3B0');
+    var n = document.createElement('div'); n.className = 'n'; n.textContent = c;
+    var v = document.createElement('div'); v.className = 'v'; v.textContent = '0';
+    var l = document.createElement('div'); l.className = 'l';
+    t.appendChild(n); t.appendChild(v); t.appendChild(l); $('tiles').appendChild(t);
+    return (tiles[c] = { el: t, v: v, l: l, count: 0, timer: 0 });
+  }
+  ['IMPACT', 'SCRATCH'].forEach(tile);
+
+  function drawZones() {
+    $('lLEFT').textContent = $('rhd').checked ? 'PASSENGER SIDE' : 'DRIVER SIDE';
+    $('lRIGHT').textContent = $('rhd').checked ? 'DRIVER SIDE' : 'PASSENGER SIDE';
+    $('cartitle').textContent = 'Where the event was located · ' + MODELS[view].toLowerCase();
+    ZONES.forEach(function (z) { var n = 0; events.forEach(function (e) { if (e.a[view].zone === z) n++; }); $('c' + side(z)).textContent = n; });
+  }
+  function lightZone(z, low) {
+    ['FRONT', 'REAR', 'LEFT', 'RIGHT'].forEach(function (k) { $('z' + k).setAttribute('class', 'zone'); });
+    clearTimeout(ztimer);
+    if (!z) return;
+    var el = $('z' + side(z));
+    el.setAttribute('class', 'zone lit' + (low ? ' low' : ''));
+    ztimer = setTimeout(function () { el.setAttribute('class', 'zone'); }, LIT_MS);
+  }
+
+  function setState(kind, text) {
+    $('dot').className = 'dot' + (kind ? ' ' + kind : '');
+    $('board').textContent = dev ? (dev.name || 'Board') : 'No board';
+    $('state').textContent = text;
+    $('disconnect').disabled = !dev;
+    thrUi();
+  }
+
+  // ---- board settings (hot parameters: P?, P:<name>=<x>, P:DEFAULT): impact_min, scratch_min, dir_car
+  function same(a, b) { return Math.abs(a - b) < 1e-9; }
+  function thrUi(msg) {
+    var on = connected && !!rx, known = isFinite(board.impact_min) && isFinite(board.scratch_min);
+    $('thrI').disabled = $('thrS').disabled = $('carsel').disabled = !on || !known; $('thrdef').disabled = !on || !!busy;
+    $('thrset').disabled = !on || !known || !!busy || (same(parseFloat($('thrI').value), board.impact_min) && same(parseFloat($('thrS').value), board.scratch_min));
+    $('valI').textContent = parseFloat($('thrI').value).toFixed(2); $('valS').textContent = parseFloat($('thrS').value).toFixed(2);
+    if (msg) $('thrnow').textContent = msg;
+    else if (!on) $('thrnow').textContent = connected ? 'This board does not accept commands.' : 'Connect a board to read its settings.';
+    else if (known) $('thrnow').textContent = 'On the board now: IMPACT ≥ ' + board.impact_min.toFixed(2) + '  ·  SCRATCH ≥ ' + board.scratch_min.toFixed(2) +
+      '  ·  car ' + (board.dir_car >= 0.5 ? 'Kia' : 'BMW') + '.  Events with a lower class score are ignored by the board.';
+    else if (!busy) $('thrnow').textContent = 'This firmware has no direction settings (it needs 6.6-dir1-f).';
+  }
+  function send(cmd) {   // commands may arrive in pieces: 20 bytes per write
+    var g = gen, data = enc.encode(cmd + '\n');
+    for (var i = 0; i < data.length; i += 20) (function (part) {
+      wq = wq.then(function () { if (g !== gen || !rx) throw new Error('not connected'); return rx.writeValueWithResponse ? rx.writeValueWithResponse(part) : rx.writeValue(part); });
+    })(data.slice(i, i + 20));
+    var r = wq; wq = wq.catch(function () { /* next command starts clean */ }); return r;
+  }
+  function ask(cmds, waitMsg) {
+    clearTimeout(busy);
+    busy = setTimeout(function () { busy = 0; thrUi('No answer from the board.'); }, 4000);
+    thrUi(waitMsg);
+    cmds.forEach(function (c) { send(c).catch(function () { clearTimeout(busy); busy = 0; thrUi('The command could not be sent.'); }); });
+  }
+  function shown() {
+    if (isFinite(board.impact_min)) $('thrI').value = board.impact_min;
+    if (isFinite(board.scratch_min)) $('thrS').value = board.scratch_min;
+    if (isFinite(board.dir_car)) $('carsel').value = board.dir_car >= 0.5 ? '1' : '0';
+    clearTimeout(busy); busy = 0; thrUi();
+  }
+  // P,event_threshold=0.525|0|1|0.005;...;impact_min=0|0|1|0.01;scratch_min=0|0|1|0.01;dir_car=0|0|1|1   |   P:OK,impact_min=0.6   |   P:ERR,...
+  function onParam(line) {
+    var m;
+    if (/^P,/.test(line)) { line.slice(2).split(';').forEach(function (kv) { var q = /^(\w+)=([-\d.eE+]+)\|/.exec(kv); if (q) board[q[1]] = parseFloat(q[2]); }); shown(); }
+    else if ((m = /^P:OK,(impact_min|scratch_min|dir_car)=([-\d.eE+]+)/.exec(line))) { board[m[1]] = parseFloat(m[2]); shown(); }
+    else if (/^P:ERR/.test(line)) { clearTimeout(busy); busy = 0; thrUi('The board refused the value (' + line + ').'); }
+  }
+
+  function agree(e) { var a = e.a; return !a[0].zone ? '' : (a[0].zone === a[1].zone && a[1].zone === a[2].zone) ? 'all 3' : a[0].zone === a[1].zone ? 'acc = mic' : a[0].zone === a[2].zone ? 'acc = all' : a[1].zone === a[2].zone ? 'mic = all' : 'none'; }
+  function showLast(e) {
+    last = e;
+    var box = $('ans'); box.textContent = '';
+    if (!e) { $('lastcls').textContent = '—'; $('lastcls').style.color = ''; $('lastinfo').textContent = 'No events yet.'; return; }
+    $('lastcls').textContent = e.cls; $('lastcls').style.color = COLORS[e.cls] || '';
+    $('lastinfo').textContent = clock(e.at) + '  ·  class score ' + num(e.pCls, 2) + '  ·  peak ' + num(e.mg, 0) + ' mg  ·  car ' + e.car +
+      (agree(e) ? '  ·  agreement: ' + agree(e) : '');
+    e.a.forEach(function (a, m) {
+      var d = document.createElement('div'); d.className = 'an' + (m === view ? ' sel' : '');
+      var h = document.createElement('h3'); h.textContent = MODELS[m];
+      var z = document.createElement('div'); z.className = 'z'; z.textContent = a.zone ? ZNAME[a.zone] : 'not available';
+      d.appendChild(h); d.appendChild(z);
+      if (a.zone) ZONES.forEach(function (k, i) {
+        var r = document.createElement('div'); r.className = 'pb' + (k === a.zone ? ' win' : '');
+        var n = document.createElement('span'); n.textContent = ZSHORT[i];
+        var t = document.createElement('span'); t.className = 't'; var f = document.createElement('i');
+        f.style.width = Math.max(0, Math.min(100, a.p[i] * 100)).toFixed(1) + '%'; t.appendChild(f);
+        var v = document.createElement('span'); v.textContent = num(a.p[i], 2);
+        r.appendChild(n); r.appendChild(t); r.appendChild(v); d.appendChild(r);
+      });
+      box.appendChild(d);
+    });
+  }
+
+  function fillRow(e) {
+    var tr = e.tr; tr.textContent = '';
+    function td(txt, r) { var d = document.createElement('td'); if (r) d.className = 'r'; d.textContent = txt; tr.appendChild(d); return d; }
+    td(e.n, true); td(clock(e.at));
+    var c = td(''); var sq = document.createElement('span'); sq.className = 'sq'; sq.style.background = COLORS[e.cls] || '#8FA3B0';
+    c.appendChild(sq); c.appendChild(document.createTextNode(e.cls));
+    td(num(e.pCls, 2), true);
+    e.a.forEach(function (a) { td(a.zone ? ZNAME[a.zone] + '  ' + num(Math.max.apply(null, a.p), 2) : '—'); });
+    td(agree(e)); td(num(e.mg, 0), true); td(e.car);
+  }
+
+  // DIR,<t_s>,<CLASS>,<p_class>,<BMW|KIA>,<peak_mg>,<zoneACC>,<4 p>,<zoneMIC>,<4 p>,<zoneALL>,<4 p>
+  function onDir(p) {
+    var cls = p[2], now = new Date(), t = tile(cls), a = [], m;
+    for (m = 0; m < 3; m++) { var o = 6 + 5 * m, z = ZONES.indexOf(p[o]) >= 0 ? p[o] : ''; a.push({ zone: z, p: [parseFloat(p[o + 1]), parseFloat(p[o + 2]), parseFloat(p[o + 3]), parseFloat(p[o + 4])] }); }
+    var e = { n: ++seq, at: now, cls: cls, t: p[1], pCls: parseFloat(p[3]), car: p[4], mg: parseFloat(p[5]), a: a, thrI: board.impact_min, thrS: board.scratch_min,
+              board: dev ? (dev.name || '') : '', tr: document.createElement('tr') };
+    t.count++; t.v.textContent = t.count; t.l.textContent = clock(now).slice(0, 8) + '  ·  score ' + num(e.pCls, 2);
+    t.el.classList.add('lit'); clearTimeout(t.timer); t.timer = setTimeout(function () { t.el.classList.remove('lit'); }, LIT_MS);
+    events.push(e); fillRow(e);
+    var log = $('log'); log.insertBefore(e.tr, log.firstChild);
+    while (log.children.length > MAX_ROWS) log.removeChild(log.lastChild);
+    $('empty').style.display = 'none'; $('csv').disabled = false;
+    drawZones(); lightZone(a[view].zone, false); showLast(e);
+  }
+  function onLine(line) {
+    var p = line.replace(/[\0\r]/g, '').trim().split(',');
+    if (p[0] === 'DIR' && p.length >= 21 && (p[2] === 'IMPACT' || p[2] === 'SCRATCH')) onDir(p);
+    else if (p[0] === 'BOOT' && p[2]) $('fw').textContent = 'firmware ' + p[2];
+    else if (p[0] === 'P' || /^P:/.test(p[0])) onParam(line.replace(/[\0\r]/g, '').trim());
+  }
+  function onText(g, chunk) {
+    if (g !== gen) return;
+    var parts = (buf + chunk).split('\n'); buf = parts.pop().slice(-1500);
+    parts.forEach(onLine);
+  }
+  function onHello(g, chunk) {
+    if (g !== gen) return;
+    var s = (hbuf + chunk).replace(/[\0\r]/g, ''); hbuf = '';
+    s.split('\n').forEach(function (l) { var p = l.trim().split(','); if (p[0] === 'HELLO' && p[2]) $('fw').textContent = 'firmware ' + p[2]; });
+  }
+
+  function connect() {
+    if (!dev) return;
+    var g = ++gen;
+    connected = false; buf = ''; hasText = false; rx = null; board = {}; clearTimeout(busy); busy = 0; wq = Promise.resolve();
+    setState('wait', 'Connecting…');
+    dev.gatt.connect().then(function (server) {
+      if (g !== gen) return null;
+      return server.getPrimaryService(NUS).then(function (svc) {
+        return Promise.all([svc.getCharacteristic(TEXT).catch(function () { return null; }), svc.getCharacteristic(TX).catch(function () { return null; }),
+                            svc.getCharacteristic(RX).catch(function () { return null; })]);
+      }, function (e) { e.noService = true; throw e; });
+    }).then(function (ch) {
+      if (!ch || g !== gen) return null;
+      if (!ch[0]) { var e = new Error('no text'); e.noText = true; throw e; }
+      rx = ch[2];
+      ch[0].addEventListener('characteristicvaluechanged', function (ev) {
+        var v = ev.target.value; onText(g, dec.decode(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)));
+      });
+      if (ch[1]) ch[1].addEventListener('characteristicvaluechanged', function (ev) {
+        var v = ev.target.value; onHello(g, dec.decode(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)));
+      });
+      return ch[0].startNotifications().then(function () { return ch[1] ? ch[1].startNotifications().catch(function () { /* nothing */ }) : null; }).then(function () { return true; });
+    }).then(function (ok) {
+      if (!ok || g !== gen) return;
+      connected = true; hasText = true;
+      setState('ok', 'Connected, listening for events.');
+      if (rx) ask(['P?'], 'Reading the settings from the board…');
+    }).catch(function (e) {
+      if (g !== gen) return;
+      connected = false;
+      if (e && e.noText) { setState('bad', 'This board has no text channel: its firmware cannot report the zone.'); return; }
+      setState('bad', e && e.noService ? 'This device does not have the VMS event service. Retrying…' : 'Board not reachable. Retrying…');
+      retry(g);
+    });
+  }
+  function retry(g) { setTimeout(function () { if (g === gen && wanted && dev && !connected) connect(); }, RETRY_MS); }
+  function onDisconnected() {
+    connected = false; rx = null; thrUi();
+    if (!wanted) return;
+    setState('wait', 'Connection lost. Reconnecting…');
+    retry(gen);
+  }
+
+  $('connect').addEventListener('click', function () {
+    navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'Vms' }], optionalServices: [NUS] }).then(function (d) {
+      if (dev && dev !== d) { wanted = false; gen++; try { dev.gatt.disconnect(); } catch (e) { /* nothing */ } }
+      if (dev !== d) { dev = d; dev.addEventListener('gattserverdisconnected', onDisconnected); $('fw').textContent = ''; }
+      wanted = true;
+      connect();
+    }).catch(function (e) {
+      if (e && e.name === 'NotFoundError') return;   // dialog closed without choosing
+      setState(dev && connected ? 'ok' : 'bad', 'Could not open the Bluetooth dialog: ' + (e && e.message ? e.message : e));
+    });
+  });
+  $('disconnect').addEventListener('click', function () {
+    wanted = false; gen++;
+    try { if (dev && dev.gatt.connected) dev.gatt.disconnect(); } catch (e) { /* nothing */ }
+    connected = false; dev = null; rx = null; $('fw').textContent = '';
+    setState('', 'Disconnected. Press “Connect board” to connect again.');
+  });
+  $('thrI').addEventListener('input', function () { thrUi(); });
+  $('thrS').addEventListener('input', function () { thrUi(); });
+  $('thrset').addEventListener('click', function () {
+    ask(['P:impact_min=' + parseFloat($('thrI').value).toFixed(2), 'P:scratch_min=' + parseFloat($('thrS').value).toFixed(2)], 'Sending the thresholds…');
+  });
+  $('carsel').addEventListener('change', function () { ask(['P:dir_car=' + $('carsel').value], 'Changing the car model…'); });
+  $('thrdef').addEventListener('click', function () { ask(['P:DEFAULT'], 'Restoring the defaults…'); });
+  [].forEach.call($('seg').children, function (b) {
+    b.addEventListener('click', function () {
+      view = parseInt(b.getAttribute('data-m'), 10);
+      [].forEach.call($('seg').children, function (x) { x.classList.toggle('on', x === b); });
+      drawZones(); lightZone(last ? last.a[view].zone : '', false); if (last) showLast(last);
+    });
+  });
+  $('rhd').addEventListener('change', function () { drawZones(); lightZone('', false); });
+
+  $('reset').addEventListener('click', function () {
+    if (events.length && !confirm('Reset the counters and clear the event list?')) return;
+    events = []; seq = 0; drawZones(); lightZone('', false);
+    Object.keys(tiles).forEach(function (c) {
+      var t = tiles[c]; t.count = 0; t.v.textContent = '0'; t.l.textContent = ''; t.el.classList.remove('lit'); clearTimeout(t.timer);
+    });
+    $('log').textContent = ''; $('empty').style.display = ''; $('csv').disabled = true;
+    showLast(null);
+  });
+
+  $('csv').addEventListener('click', function () {
+    var rows = ['n,date,time,class,class_score,car,peak_mg,' + ['acc', 'mic', 'all'].map(function (k) { return k + '_zone,' + k + '_p_front,' + k + '_p_rear,' + k + '_p_driver_side,' + k + '_p_passenger_side'; }).join(',') +
+                ',agreement,board_time_s,impact_threshold,scratch_threshold,board'];
+    events.forEach(function (e) {
+      var d = e.at, r = [e.n, d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()), clock(d), e.cls, num(e.pCls, 4), e.car, num(e.mg, 0)];
+      e.a.forEach(function (a) { r.push(a.zone, a.p[0], a.p[1], a.p[2], a.p[3]); });
+      r.push(agree(e), e.t, num(e.thrI, 2), num(e.thrS, 2), e.board); rows.push(r.join(','));
+    });
+    var d = new Date(), a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([rows.join('\r\n') + '\r\n'], { type: 'text/csv' }));
+    a.download = 'vms_direction_lab_' + d.getFullYear() + two(d.getMonth() + 1) + two(d.getDate()) + '_' + two(d.getHours()) + two(d.getMinutes()) + two(d.getSeconds()) + '.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+  });
+
+  window.addEventListener('beforeunload', function (e) { if (events.length) { e.preventDefault(); e.returnValue = ''; } });
+  drawZones();
+  if (!navigator.bluetooth) { $('nobt').style.display = 'block'; $('connect').disabled = true; setState('bad', 'Bluetooth is not available in this browser.'); }
+})();
+</script>
+</body>
+</html>
