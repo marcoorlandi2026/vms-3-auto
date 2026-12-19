@@ -99,7 +99,7 @@
     <div id="empty" class="empty">Connect the two boards, then mark each strike. Records appear here, newest first.</div>
   </div>
 
-  <p class="note">Reference board: firmware 6.6-dir3-f. Board under test: firmware dmg640r2-f. Either board can be connected in either box: the role comes from the firmware name.
+  <p class="note">Reference board: firmware 6.6-dir3-f, 6.6-dir3bf or 6.6-dir3cf. Board under test: firmware dmg640r2-f, dmg640r2bf or dmg640r2cf (the "bf" and "cf" builds restart by themselves after an internal error and report it in an RST line, visible in the saved log). Either board can be connected in either box: the role comes from the firmware name.
     On connection the page sends CAND:1 and FEAT:2 (features of every candidate) to both boards and dir_mode=1 to the reference board; these settings are lost when a board is powered off.
     “Max damage” is the highest damage score among the candidates of the board under test around the strike, also when nothing was reported: compare it with the damage threshold shown in the board box.
     The session file holds, for every record, the raw lines of both boards with their time relative to the mark, plus the complete log of each board.</p>
@@ -161,7 +161,7 @@
 
   // ------------------------------------------------------------------ boards
   function Board(slot) {
-    this.slot = slot; this.dev = null; this.gen = 0; this.connected = false; this.wanted = false; this.rx = null; this.wq = Promise.resolve();
+    this.slot = slot; this.dev = null; this.gen = 0; this.connected = false; this.lastRx = 0; this.wanted = false; this.rx = null; this.wq = Promise.resolve();
     this.buf = ''; this.fw = ''; this.params = {}; this.offs = []; this.recent = []; this.raw = []; this.rawDropped = 0;
     this.nCand = 0; this.nEvt = 0; this.lastStat = ''; this.state = 'Not connected.'; this.kind = '';
   }
@@ -186,7 +186,7 @@
     if (r === 'under_test') { if (isFinite(p.damage_threshold)) t.push('damage threshold ' + p.damage_threshold); if (isFinite(p.proposal_scale)) t.push('proposal scale ' + p.proposal_scale); }
     if (r === 'reference') { if (isFinite(p.event_threshold)) t.push('event threshold ' + p.event_threshold); if (isFinite(p.dir_car)) t.push('car ' + (p.dir_car >= 0.5 ? 'Kia' : 'BMW')); if (isFinite(p.dir_mode)) t.push(p.dir_mode >= 0.5 ? '12 panels' : '4 zones'); }
     if (b.connected) t.push('candidates ' + b.nCand + '  ·  events ' + b.nEvt + (b.offs.length ? '' : '  ·  clock not aligned yet'));
-    if (r === 'other') t.push('this firmware is neither 6.6-dir3-f nor dmg640r2-f: its lines are logged but not compared');
+    if (r === 'other') t.push('this firmware is neither a 6.6-dir3 nor a dmg640r2 build: its lines are logged but not compared');
     inf.textContent = t.join('  ·  '); el.appendChild(inf);
     $('mark').disabled = !(boards[0].connected || boards[1].connected);
   }
@@ -245,6 +245,7 @@
       b.rx = ch[2];
       ch[0].addEventListener('characteristicvaluechanged', function (ev) {
         if (g !== b.gen) return;
+        b.lastRx = Date.now();
         var v = ev.target.value, parts = (b.buf + dec.decode(new Uint8Array(v.buffer, v.byteOffset, v.byteLength))).split('\n'); b.buf = parts.pop().slice(-2000);
         parts.forEach(function (l) { onLine(b, l); });
       });
@@ -264,13 +265,14 @@
       setState(b, 'bad', 'Board not reachable. Retrying…'); retry(b, g);
     });
   }
+  function alarm() { try { var ac = alarm.ac || (alarm.ac = new (window.AudioContext || window.webkitAudioContext)()); [0, 0.35, 0.7].forEach(function (d) { var o = ac.createOscillator(), gn = ac.createGain(); o.frequency.value = 880; gn.gain.value = 0.25; o.connect(gn); gn.connect(ac.destination); o.start(ac.currentTime + d); o.stop(ac.currentTime + d + 0.2); }); } catch (e) { /* nothing */ } }
   function retry(b, g) { setTimeout(function () { if (g === b.gen && b.wanted && b.dev && !b.connected) connect(b); }, RETRY_MS); }
   function pick(b) {
     navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'Vms' }], optionalServices: [NUS] }).then(function (d) {
       var other = boards[1 - b.slot];
       if (other.dev === d) { setState(b, 'bad', 'That board is already in the other box.'); return; }
       if (b.dev && b.dev !== d) { b.wanted = false; b.gen++; try { b.dev.gatt.disconnect(); } catch (e) { /* nothing */ } }
-      if (b.dev !== d) { b.dev = d; b.fw = ''; b.params = {}; d.addEventListener('gattserverdisconnected', function () { if (b.dev !== d) return; b.connected = false; b.rx = null; if (b.wanted) { setState(b, 'wait', 'Connection lost. Reconnecting…'); retry(b, b.gen); } }); }
+      if (b.dev !== d) { b.dev = d; b.fw = ''; b.params = {}; d.addEventListener('gattserverdisconnected', function () { if (b.dev !== d) return; b.connected = false; b.rx = null; if (b.wanted) { setState(b, 'bad', 'CONNECTION LOST at ' + clock(new Date()) + '. Reconnecting…'); alarm(); retry(b, b.gen); } }); }
       b.wanted = true; connect(b);
     }).catch(function (e) { if (e && e.name === 'NotFoundError') return; setState(b, 'bad', 'Could not open the Bluetooth dialog: ' + (e && e.message ? e.message : e)); });
   }
@@ -295,7 +297,7 @@
       s.max_damage = best(lines, 'CDM', 3); s.max_local = best(lines, 'CDM', 14); s.max_context = best(lines, 'CDM', 15);
       var lo = lastOf(lines, 'LOC'); if (lo) { s.zone = lo.p[2]; s.zone_p = parseFloat(lo.p[7]); s.zone_provisional = lo.p[11] === '1'; }
     }
-    return { board: b.dev ? (b.dev.name || '') : '', firmware: b.fw, role: r, params: Object.assign({}, b.params), clock_aligned: b.offs.length > 0, last_stat: b.lastStat, summary: s,
+    return { board: b.dev ? (b.dev.name || '') : '', firmware: b.fw, role: r, params: Object.assign({}, b.params), clock_aligned: b.offs.length > 0, link: b.connected && Date.now() - b.lastRx < 15000 ? 'ok' : 'lost', last_stat: b.lastStat, summary: s,
              lines: lines.map(function (l) { return { dt_ms: Math.round(l.t - t0), raw: l.raw }; }) };
   }
   function build(rec) {
@@ -339,13 +341,15 @@
     cell(tr, t ? t.class + (t.panel ? '  ·  ' + PNAME[PANELS.indexOf(t.panel)] : '') + (t.note ? '  ·  ' + t.note : '') : 'not marked', t ? '' : 'q');
     if (!rec.closed) { cell(tr, 'collecting…', 'ga q').colSpan = 11; return; }
     var a = rec.reference && rec.reference.summary, b = rec.under_test && rec.under_test.summary, c;
-    if (a) {
+    if (a && rec.reference.link === 'lost') cell(tr, 'connection lost: no data', 'ga x').colSpan = 5;
+    else if (a) {
       c = cell(tr, a.class ? a.class + '  ' + num(a.p_class, 2) : 'no event', 'ga' + (a.class ? '' : ' q')); if (t) verdict(c, a.class, t.class === 'NONE' ? '' : t.class, t.class === 'NONE');
       c = cell(tr, a.zone_all ? [a.zone_all, a.zone_acc, a.zone_mic].map(function (z) { return ZSHORT[z] || '—'; }).join(' / ') : '—'); if (t && t.zone && a.zone_all) verdict(c, a.zone_all, t.zone);
       c = cell(tr, a.panel_all ? PNAME[PANELS.indexOf(a.panel_all)] + '  ' + num(a.panel_all_p, 2) : '—'); if (t && t.panel && a.panel_all) verdict(c, a.panel_all, t.panel);
       cell(tr, a.candidates); cell(tr, num(a.max_sniffer, 2));
     } else cell(tr, 'board not connected', 'ga q').colSpan = 5;
-    if (b) {
+    if (b && rec.under_test.link === 'lost') cell(tr, 'connection lost: no data', 'gb x').colSpan = 5;
+    else if (b) {
       var quiet = t && (t.class === 'NONE' || t.class === 'CONTACT');
       c = cell(tr, b.class ? b.class + '  ' + num(b.p_type, 2) : 'no event', 'gb' + (b.class ? '' : ' q')); if (t) verdict(c, b.class, quiet ? '' : t.class, quiet);
       c = cell(tr, b.zone ? (ZSHORT[b.zone] || b.zone) + '  ' + num(b.zone_p, 2) + (b.zone_provisional ? ' (to confirm)' : '') : '—'); if (t && t.zone && b.zone) verdict(c, b.zone, t.zone);
@@ -357,8 +361,8 @@
   }
   function totals() {
     var m = records.filter(function (r) { return r.marked && r.closed; }), dmg = m.filter(function (r) { return r.truth.class === 'IMPACT' || r.truth.class === 'SCRATCH'; });
-    function hit(key, f) { var n = 0, d = 0; dmg.forEach(function (r) { var s = r[key] && r[key].summary; if (!s) return; d++; if (f(s, r.truth)) n++; }); return [n, d]; }
-    function zone(key, zk) { var n = 0, d = 0; m.forEach(function (r) { var s = r[key] && r[key].summary; if (!s || !r.truth.zone || !s[zk]) return; d++; if (s[zk] === r.truth.zone) n++; }); return [n, d]; }
+    function hit(key, f) { var n = 0, d = 0; dmg.forEach(function (r) { var s = r[key] && r[key].link !== 'lost' && r[key].summary; if (!s) return; d++; if (f(s, r.truth)) n++; }); return [n, d]; }
+    function zone(key, zk) { var n = 0, d = 0; m.forEach(function (r) { var s = r[key] && r[key].link !== 'lost' && r[key].summary; if (!s || !r.truth.zone || !s[zk]) return; d++; if (s[zk] === r.truth.zone) n++; }); return [n, d]; }
     var a = hit('reference', function (s, t) { return s.class === t.class; }), b = hit('under_test', function (s, t) { return s.class === t.class; });
     var za = zone('reference', 'zone_all'), zb = zone('under_test', 'zone'), un = records.filter(function (r) { return !r.marked; }).length;
     var T = [['Strikes marked', m.length, dmg.length + ' impact / scratch'], ['Reference: right class', a[0] + ' / ' + a[1], 'zone right ' + za[0] + ' / ' + za[1]],
@@ -416,13 +420,13 @@
   });
   $('dlcsv').addEventListener('click', function () {
     var rows = ['n,time,marked,car,truth_class,truth_panel,truth_zone,note,ref_class,ref_p_class,ref_zone_all,ref_zone_acc,ref_zone_mic,ref_panel_all,ref_candidates,ref_max_sniffer,ref_peak_mg,' +
-                'test_class,test_p_type,test_p_damage,test_zone,test_zone_provisional,test_candidates,test_max_damage,test_max_local,test_max_context,test_damage_threshold,test_proposal_scale'];
+                'test_class,test_p_type,test_p_damage,test_zone,test_zone_provisional,test_candidates,test_max_damage,test_max_local,test_max_context,test_damage_threshold,test_proposal_scale,ref_link,test_link'];
     function v(x) { return x === undefined || x === null || (typeof x === 'number' && !isFinite(x)) ? '' : String(x).replace(/[,\r\n]/g, ' '); }
     records.forEach(function (r) {
       if (!r.closed) return;
       var t = r.truth || {}, a = (r.reference && r.reference.summary) || {}, b = (r.under_test && r.under_test.summary) || {}, bp = (r.under_test && r.under_test.params) || {};
       rows.push([r.n, r.time, r.marked ? 1 : 0, r.car, t.class, t.panel, t.zone, t.note, a.class, a.p_class, a.zone_all, a.zone_acc, a.zone_mic, a.panel_all, a.candidates, a.max_sniffer, a.peak_mg,
-                 b.class, b.p_type, b.p_damage, b.zone, b.zone === undefined ? '' : (b.zone_provisional ? 1 : 0), b.candidates, b.max_damage, b.max_local, b.max_context, bp.damage_threshold, bp.proposal_scale].map(v).join(','));
+                 b.class, b.p_type, b.p_damage, b.zone, b.zone === undefined ? '' : (b.zone_provisional ? 1 : 0), b.candidates, b.max_damage, b.max_local, b.max_context, bp.damage_threshold, bp.proposal_scale, r.reference ? r.reference.link : '', r.under_test ? r.under_test.link : ''].map(v).join(','));
     });
     save('vms_' + session + '_summary.csv', rows.join('\r\n') + '\r\n', 'text/csv');
   });
