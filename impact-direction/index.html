@@ -61,6 +61,11 @@
   .pb .t i { display: block; height: 9px; background: var(--accent); width: 0; }
   .pb.win { font-weight: 700; }
   .badge { display: inline-block; font-size: 12px; font-weight: 650; border-radius: 6px; padding: 1px 7px; margin-left: 8px; background: var(--warn); color: #10161a; vertical-align: middle; }
+  .thr { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 12px; }
+  .thr h2 { margin: 0; }
+  .thr input[type=range] { flex: 1 1 220px; min-width: 160px; accent-color: var(--accent); }
+  #thrval { font-size: 22px; font-weight: 700; min-width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
+  #thrnow { color: var(--dim); font-size: 13.5px; flex-basis: 100%; }
   .bar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 12px; }
   label.sw { color: var(--dim); font-size: 14px; display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
   .logbox { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: auto; max-height: 42vh; }
@@ -119,6 +124,15 @@
     </div>
   </div>
 
+  <div class="panel thr">
+    <h2>Damage threshold</h2>
+    <input type="range" id="thr" min="0.05" max="1" step="0.005" value="0.95" disabled aria-label="Damage threshold">
+    <span id="thrval">0.950</span>
+    <button id="thrset" disabled>Apply</button>
+    <button id="thrdef" disabled title="Back to the value the model was delivered with">Default</button>
+    <span id="thrnow">Connect a board to read its threshold. Lower = more events and more false alarms; higher = fewer events.</span>
+  </div>
+
   <div class="bar">
     <label class="sw"><input type="checkbox" id="rhd"> Right-hand drive car (driver on the right)</label>
     <span class="grow"></span>
@@ -135,6 +149,7 @@
   </div>
 
   <p class="note">For firmware dmg640r1-f. The board reports IMPACT and SCRATCH only; the zone is given for IMPACT only.
+    The damage threshold decides how sure the model must be before it reports an event (delivered value 0.95).
     Scores are model scores, not calibrated probabilities. The orange colour marks a zone the model flags as low confidence.
     One board at a time; nothing is stored or sent elsewhere (use “Download CSV” to keep the list).</p>
 </div>
@@ -143,6 +158,7 @@
 (function () {
   'use strict';
   var NUS = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+  var RX = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';     // page -> board (commands)
   var TX = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';     // board -> page (HELLO and short event lines)
   var TEXT = '6e400004-b5a3-f393-e0a9-e50e24dcca9e';   // board -> page (same text lines as the UART: EVT, LOC, ...)
   var LIT_MS = 3000, RETRY_MS = 3000, MAX_ROWS = 500, LOC_WAIT_MS = 1500;
@@ -151,7 +167,8 @@
   var COLORS = { IMPACT: '#E63946', SCRATCH: '#A78BFA' };
 
   var $ = function (id) { return document.getElementById(id); };
-  var dec = new TextDecoder();
+  var dec = new TextDecoder(), enc = new TextEncoder();
+  var rx = null, thrBoard = NaN, thrDefault = NaN, thrBusy = 0, thrWantDef = false, wq = Promise.resolve();
   var dev = null, gen = 0, connected = false, wanted = false, hasText = false;
   var buf = '', hbuf = '';
   var tiles = {}, events = [], seq = 0, zcount = { FRONT: 0, REAR: 0, DRIVER_SIDE: 0, PASSENGER_SIDE: 0 }, ztimer = 0;
@@ -191,6 +208,45 @@
     $('board').textContent = dev ? (dev.name || 'Board') : 'No board';
     $('state').textContent = text;
     $('disconnect').disabled = !dev;
+    thrUi();
+  }
+
+  // ---- damage threshold (hot parameter of the board: P?, P:damage_threshold=<x>, P:DEFAULT)
+  function thrUi(msg) {
+    var on = connected && !!rx;
+    $('thr').disabled = !on; $('thrdef').disabled = !on || !!thrBusy;
+    $('thrset').disabled = !on || !!thrBusy || !(Math.abs(parseFloat($('thr').value) - thrBoard) > 1e-9);
+    $('thrval').textContent = parseFloat($('thr').value).toFixed(3);
+    if (msg) $('thrnow').textContent = msg;
+    else if (!on) $('thrnow').textContent = connected ? 'This board does not accept commands.' : 'Connect a board to read its threshold. Lower = more events and more false alarms; higher = fewer events.';
+    else if (isFinite(thrBoard)) $('thrnow').textContent = 'On the board now: ' + thrBoard.toFixed(3) + (isFinite(thrDefault) ? '  ·  default ' + thrDefault.toFixed(3) : '') +
+      '  ·  the board goes back to the default when it is powered off.';
+  }
+  function send(cmd) {   // commands may arrive in pieces: 20 bytes per write
+    var g = gen, data = enc.encode(cmd + '\n');
+    for (var i = 0; i < data.length; i += 20) (function (part) {
+      wq = wq.then(function () { if (g !== gen || !rx) throw new Error('not connected'); return rx.writeValueWithResponse ? rx.writeValueWithResponse(part) : rx.writeValue(part); });
+    })(data.slice(i, i + 20));
+    var r = wq; wq = wq.catch(function () { /* next command starts clean */ }); return r;
+  }
+  function thrAsk(cmd, waitMsg) {
+    clearTimeout(thrBusy);
+    thrBusy = setTimeout(function () { thrBusy = 0; thrUi('No answer from the board.'); }, 4000);
+    thrUi(waitMsg);
+    send(cmd).catch(function () { clearTimeout(thrBusy); thrBusy = 0; thrUi('The command could not be sent.'); });
+  }
+  function thrGot(v) {
+    clearTimeout(thrBusy); thrBusy = 0;
+    if (!isFinite(v)) return;
+    thrBoard = v; $('thr').value = v; thrUi();
+  }
+  // P,damage_threshold=0.95|0|1|0.005;type_confidence_warning=...   |   P:OK,damage_threshold=0.5   |   P:OK,DEFAULT   |   P:ERR,...
+  function onParam(line) {
+    var m;
+    if ((m = /^P,(?:.*;)?damage_threshold=([-\d.eE+]+)\|/.exec(line))) { if (thrWantDef) { thrDefault = parseFloat(m[1]); thrWantDef = false; } thrGot(parseFloat(m[1])); }
+    else if ((m = /^P:OK,damage_threshold=([-\d.eE+]+)/.exec(line))) thrGot(parseFloat(m[1]));
+    else if (/^P:OK,DEFAULT/.test(line)) thrWantDef = true;   // the P line that follows carries the default
+    else if (/^P:ERR/.test(line)) { clearTimeout(thrBusy); thrBusy = 0; thrUi('The board refused the value (' + line + ').'); }
   }
 
   function showLast(e) {
@@ -228,7 +284,7 @@
     var cls = p[1]; if (!cls) return;
     var now = new Date(), t = tile(cls);
     var e = { n: ++seq, at: now, cls: cls, t: p[2], pType: parseFloat(p[3]), pDamage: parseFloat(p[4]), lat: parseFloat(p[5]), muted: muted,
-              zone: '', low: false, pz: null, pMax: NaN, margin: NaN, zoneMissing: false, board: dev ? (dev.name || '') : '', tr: document.createElement('tr') };
+              thr: thrBoard, zone: '', low: false, pz: null, pMax: NaN, margin: NaN, zoneMissing: false, board: dev ? (dev.name || '') : '', tr: document.createElement('tr') };
     t.count++; t.v.textContent = t.count; t.l.textContent = clock(now).slice(0, 8) + '  ·  score ' + num(e.pType, 2);
     t.el.classList.add('lit'); clearTimeout(t.timer); t.timer = setTimeout(function () { t.el.classList.remove('lit'); }, LIT_MS);
     events.push(e); fillRow(e);
@@ -255,6 +311,7 @@
     else if (p[0] === 'MUTED' && p.length >= 6) onEvt(p, true);
     else if (p[0] === 'LOC' && p.length >= 10) onLoc(p);
     else if (p[0] === 'BOOT' && p[2]) $('fw').textContent = 'firmware ' + p[2];
+    else if (p[0] === 'P' || /^P:/.test(p[0])) onParam(line.replace(/[\0\r]/g, '').trim());
   }
   function onText(g, chunk) {
     if (g !== gen) return;
@@ -270,16 +327,18 @@
   function connect() {
     if (!dev) return;
     var g = ++gen;
-    connected = false; buf = ''; hasText = false;
+    connected = false; buf = ''; hasText = false; rx = null; thrBoard = NaN; thrDefault = NaN; clearTimeout(thrBusy); thrBusy = 0; wq = Promise.resolve();
     setState('wait', 'Connecting…');
     dev.gatt.connect().then(function (server) {
       if (g !== gen) return null;
       return server.getPrimaryService(NUS).then(function (svc) {
-        return Promise.all([svc.getCharacteristic(TEXT).catch(function () { return null; }), svc.getCharacteristic(TX).catch(function () { return null; })]);
+        return Promise.all([svc.getCharacteristic(TEXT).catch(function () { return null; }), svc.getCharacteristic(TX).catch(function () { return null; }),
+                            svc.getCharacteristic(RX).catch(function () { return null; })]);
       }, function (e) { e.noService = true; throw e; });
     }).then(function (ch) {
       if (!ch || g !== gen) return null;
       if (!ch[0]) { var e = new Error('no text'); e.noText = true; throw e; }
+      rx = ch[2];
       ch[0].addEventListener('characteristicvaluechanged', function (ev) {
         var v = ev.target.value; onText(g, dec.decode(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)));
       });
@@ -291,6 +350,7 @@
       if (!ok || g !== gen) return;
       connected = true; hasText = true;
       setState('ok', 'Connected, listening for events.');
+      if (rx) thrAsk('P?', 'Reading the threshold from the board…');
     }).catch(function (e) {
       if (g !== gen) return;
       connected = false;
@@ -301,7 +361,7 @@
   }
   function retry(g) { setTimeout(function () { if (g === gen && wanted && dev && !connected) connect(); }, RETRY_MS); }
   function onDisconnected() {
-    connected = false;
+    connected = false; rx = null; thrUi();
     if (!wanted) return;
     setState('wait', 'Connection lost. Reconnecting…');
     retry(gen);
@@ -321,9 +381,12 @@
   $('disconnect').addEventListener('click', function () {
     wanted = false; gen++;
     try { if (dev && dev.gatt.connected) dev.gatt.disconnect(); } catch (e) { /* nothing */ }
-    connected = false; dev = null; $('fw').textContent = '';
+    connected = false; dev = null; rx = null; $('fw').textContent = '';
     setState('', 'Disconnected. Press “Connect board” to connect again.');
   });
+  $('thr').addEventListener('input', function () { thrUi(); });
+  $('thrset').addEventListener('click', function () { thrAsk('P:damage_threshold=' + parseFloat($('thr').value).toFixed(3), 'Sending the new threshold…'); });
+  $('thrdef').addEventListener('click', function () { thrAsk('P:DEFAULT', 'Restoring the default…'); });
   $('rhd').addEventListener('change', function () { drawZones(); lightZone('', false); });
 
   $('reset').addEventListener('click', function () {
@@ -337,12 +400,12 @@
   });
 
   $('csv').addEventListener('click', function () {
-    var rows = ['n,date,time,class,zone,zone_low_confidence,p_front,p_rear,p_driver_side,p_passenger_side,zone_score,zone_margin,type_score,damage_score,delay_ms,board_time_s,muted,board'];
+    var rows = ['n,date,time,class,zone,zone_low_confidence,p_front,p_rear,p_driver_side,p_passenger_side,zone_score,zone_margin,type_score,damage_score,delay_ms,board_time_s,muted,damage_threshold,board'];
     events.forEach(function (e) {
       var d = e.at, z = e.pz || ['', '', '', ''];
       rows.push([e.n, d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()), clock(d), e.cls, e.zone, e.zone ? (e.low ? 1 : 0) : '',
                  z[0], z[1], z[2], z[3], num(e.pMax, 4), num(e.margin, 4), num(e.pType, 4), num(e.pDamage, 4), isFinite(e.lat) ? e.lat.toFixed(0) : '',
-                 e.t, e.muted ? 1 : 0, e.board].join(','));
+                 e.t, e.muted ? 1 : 0, num(e.thr, 3), e.board].join(','));
     });
     var d = new Date(), a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([rows.join('\r\n') + '\r\n'], { type: 'text/csv' }));
