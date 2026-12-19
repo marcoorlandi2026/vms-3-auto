@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VMS · Impact direction</title>
+<!-- VMS impact-direction test page (19/12/2026). One IC6A board over Bluetooth LE (Nordic UART Service).
+     For firmware dmg640r1-f (BMW DAMAGE FAST 640 ms RC1): reads the text channel 6e400004 and uses the lines
+       EVT,<IMPACT|SCRATCH>,<t_s>,<p_type>,<p_damage>,<latency_ms>,-1,BMWD,<class>
+       LOC,<t_s>,<ZONE>,<p_front>,<p_rear>,<p_driver>,<p_passenger>,<p_max>,<margin>,<low_confidence>,<muted>
+     Self-contained: no external files, nothing is sent anywhere. -->
+<style>
+  :root {
+    --bg: #0f1418; --panel: #182026; --line: #2a353d; --text: #e9eef2; --dim: #93a1ab; --car: #25313a;
+    --ok: #2dc653; --warn: #f4a024; --bad: #e5484d; --accent: #3b9eff; --impact: #E63946; --scratch: #A78BFA;
+  }
+  @media (prefers-color-scheme: light) {
+    :root { --bg: #f3f5f7; --panel: #ffffff; --line: #d6dde3; --text: #14202a; --dim: #5c6b77; --car: #e4e9ee; }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.4 system-ui, "Segoe UI", Roboto, sans-serif; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 14px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 12px; }
+  h1 { font-size: 20px; margin: 0; font-weight: 650; }
+  .grow { flex: 1 1 auto; }
+  button { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+           padding: 9px 14px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; border-color: var(--line); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .status { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; background: var(--panel); border: 1px solid var(--line);
+            border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; min-height: 46px; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--dim); flex: none; }
+  .dot.ok { background: var(--ok); } .dot.wait { background: var(--warn); } .dot.bad { background: var(--bad); }
+  #board { font-weight: 600; } #state, #fw { color: var(--dim); }
+  .main { display: grid; grid-template-columns: minmax(280px, 400px) 1fr; gap: 12px; margin-bottom: 12px; }
+  @media (max-width: 760px) { .main { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+  .panel h2 { font-size: 13px; letter-spacing: .05em; text-transform: uppercase; color: var(--dim); margin: 0 0 8px; font-weight: 650; }
+  svg { display: block; width: 100%; height: auto; }
+  .zone { fill: var(--car); stroke: var(--line); stroke-width: 2; transition: fill .25s; }
+  .zone.lit { fill: var(--impact); }
+  .zone.lit.low { fill: var(--warn); }
+  .zl { font-size: 15px; font-weight: 700; fill: var(--text); text-anchor: middle; pointer-events: none; }
+  .zc { font-size: 26px; font-weight: 700; fill: var(--text); text-anchor: middle; font-variant-numeric: tabular-nums; pointer-events: none; }
+  .cab { fill: var(--panel); stroke: var(--line); stroke-width: 2; }
+  .wheel { fill: var(--dim); }
+  .hint { font-size: 12px; fill: var(--dim); text-anchor: middle; }
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+  .tile { border-radius: 12px; padding: 12px; background: var(--panel); border: 2px solid var(--c); text-align: center; transition: background .25s; }
+  .tile .n { font-size: 14px; font-weight: 700; letter-spacing: .04em; color: var(--c); }
+  .tile .v { font-size: 42px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
+  .tile .l { font-size: 12.5px; color: var(--dim); min-height: 18px; font-variant-numeric: tabular-nums; }
+  .tile.lit { background: var(--c); color: #10161a; } .tile.lit .n, .tile.lit .l { color: #10161a; }
+  #lastbox { font-size: 15px; min-height: 150px; }
+  #lastcls { font-size: 30px; font-weight: 700; line-height: 1.2; }
+  #lastzone { font-size: 22px; font-weight: 650; }
+  #lastinfo { color: var(--dim); font-size: 13.5px; margin: 2px 0 8px; font-variant-numeric: tabular-nums; }
+  .pb { display: grid; grid-template-columns: 130px 1fr 48px; gap: 8px; align-items: center; font-size: 13.5px; margin: 3px 0; font-variant-numeric: tabular-nums; }
+  .pb .t { height: 9px; background: var(--car); border-radius: 2px; overflow: hidden; }
+  .pb .t i { display: block; height: 9px; background: var(--accent); width: 0; }
+  .pb.win { font-weight: 700; }
+  .badge { display: inline-block; font-size: 12px; font-weight: 650; border-radius: 6px; padding: 1px 7px; margin-left: 8px; background: var(--warn); color: #10161a; vertical-align: middle; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 12px; }
+  label.sw { color: var(--dim); font-size: 14px; display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+  .logbox { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: auto; max-height: 42vh; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { position: sticky; top: 0; background: var(--panel); color: var(--dim); font-weight: 600; }
+  td.r, th.r { text-align: right; }
+  .sq { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 7px; }
+  .empty { padding: 18px; color: var(--dim); text-align: center; }
+  .note { color: var(--dim); font-size: 13px; margin-top: 12px; }
+  #nobt { display: none; background: var(--panel); border: 1px solid var(--bad); border-radius: 8px; padding: 12px 14px; margin-bottom: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>VMS · Impact direction</h1>
+    <span class="grow"></span>
+    <button id="connect" class="primary">Connect board</button>
+    <button id="disconnect" disabled>Disconnect</button>
+  </header>
+
+  <div id="nobt">This browser has no Web Bluetooth. Use Chrome or Edge on a Windows PC, a Mac or an Android phone
+    (on iPhone / iPad use the Bluefy browser), with Bluetooth switched on.</div>
+
+  <div class="status"><span id="dot" class="dot"></span><span id="board">No board</span><span id="state">Press “Connect board” and pick the board (its name starts with Vms).</span><span class="grow"></span><span id="fw"></span></div>
+
+  <div class="main">
+    <div class="panel">
+      <h2>Where the impact was detected</h2>
+      <svg id="car" viewBox="0 0 300 470" role="img" aria-label="Car seen from above with four zones">
+        <text class="hint" x="150" y="14">front of the car</text>
+        <path id="zFRONT" class="zone" d="M70 24 H230 Q250 24 250 44 V120 H50 V44 Q50 24 70 24 Z"/>
+        <path id="zLEFT" class="zone" d="M50 126 H112 V344 H50 Z"/>
+        <path id="zRIGHT" class="zone" d="M188 126 H250 V344 H188 Z"/>
+        <path id="zREAR" class="zone" d="M50 350 H250 V426 Q250 446 230 446 H70 Q50 446 50 426 Z"/>
+        <rect class="cab" x="118" y="126" width="64" height="218" rx="10"/>
+        <rect class="wheel" x="36" y="70" width="12" height="44" rx="4"/><rect class="wheel" x="252" y="70" width="12" height="44" rx="4"/>
+        <rect class="wheel" x="36" y="356" width="12" height="44" rx="4"/><rect class="wheel" x="252" y="356" width="12" height="44" rx="4"/>
+        <text class="zl" x="150" y="62">FRONT</text><text id="cFRONT" class="zc" x="150" y="96">0</text>
+        <text class="zl" x="150" y="388">REAR</text><text id="cREAR" class="zc" x="150" y="422">0</text>
+        <text id="lLEFT" class="zl" x="86" y="252" transform="rotate(-90 86 252)">DRIVER SIDE</text><text id="cLEFT" class="zc" x="81" y="162">0</text>
+        <text id="lRIGHT" class="zl" x="214" y="252" transform="rotate(90 214 252)">PASSENGER SIDE</text><text id="cRIGHT" class="zc" x="219" y="162">0</text>
+        <text class="hint" x="150" y="464">rear of the car</text>
+      </svg>
+    </div>
+    <div>
+      <div id="tiles" class="tiles"></div>
+      <div class="panel" id="lastbox">
+        <h2>Last event</h2>
+        <div id="lastcls">—</div>
+        <div id="lastzone"></div>
+        <div id="lastinfo">No events yet.</div>
+        <div id="probs"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="bar">
+    <label class="sw"><input type="checkbox" id="rhd"> Right-hand drive car (driver on the right)</label>
+    <span class="grow"></span>
+    <button id="reset">Reset counters</button>
+    <button id="csv" disabled>Download CSV</button>
+  </div>
+
+  <div class="logbox">
+    <table>
+      <thead><tr><th class="r">#</th><th>Time</th><th>Class</th><th>Zone</th><th class="r">Zone score</th><th class="r">Type score</th><th class="r">Damage score</th><th class="r">Delay ms</th></tr></thead>
+      <tbody id="log"></tbody>
+    </table>
+    <div id="empty" class="empty">Events detected by the board appear here, newest first.</div>
+  </div>
+
+  <p class="note">For firmware dmg640r1-f. The board reports IMPACT and SCRATCH only; the zone is given for IMPACT only.
+    Scores are model scores, not calibrated probabilities. The orange colour marks a zone the model flags as low confidence.
+    One board at a time; nothing is stored or sent elsewhere (use “Download CSV” to keep the list).</p>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var NUS = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+  var TX = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';     // board -> page (HELLO and short event lines)
+  var TEXT = '6e400004-b5a3-f393-e0a9-e50e24dcca9e';   // board -> page (same text lines as the UART: EVT, LOC, ...)
+  var LIT_MS = 3000, RETRY_MS = 3000, MAX_ROWS = 500, LOC_WAIT_MS = 1500;
+  var ZONES = ['FRONT', 'REAR', 'DRIVER_SIDE', 'PASSENGER_SIDE'];
+  var ZNAME = { FRONT: 'Front', REAR: 'Rear', DRIVER_SIDE: 'Driver side', PASSENGER_SIDE: 'Passenger side' };
+  var COLORS = { IMPACT: '#E63946', SCRATCH: '#A78BFA' };
+
+  var $ = function (id) { return document.getElementById(id); };
+  var dec = new TextDecoder();
+  var dev = null, gen = 0, connected = false, wanted = false, hasText = false;
+  var buf = '', hbuf = '';
+  var tiles = {}, events = [], seq = 0, zcount = { FRONT: 0, REAR: 0, DRIVER_SIDE: 0, PASSENGER_SIDE: 0 }, ztimer = 0;
+
+  function two(n) { return (n < 10 ? '0' : '') + n; }
+  function clock(d) { return two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds()) + '.' + ('00' + d.getMilliseconds()).slice(-3); }
+  function num(x, n) { return isFinite(x) ? x.toFixed(n) : ''; }
+  function side(z) { var r = $('rhd').checked; return z === 'DRIVER_SIDE' ? (r ? 'RIGHT' : 'LEFT') : z === 'PASSENGER_SIDE' ? (r ? 'LEFT' : 'RIGHT') : z; }
+
+  function tile(c) {
+    if (tiles[c]) return tiles[c];
+    var t = document.createElement('div'); t.className = 'tile'; t.style.setProperty('--c', COLORS[c] || '#8FA3B0');
+    var n = document.createElement('div'); n.className = 'n'; n.textContent = c;
+    var v = document.createElement('div'); v.className = 'v'; v.textContent = '0';
+    var l = document.createElement('div'); l.className = 'l';
+    t.appendChild(n); t.appendChild(v); t.appendChild(l); $('tiles').appendChild(t);
+    return (tiles[c] = { el: t, v: v, l: l, count: 0, timer: 0 });
+  }
+  ['IMPACT', 'SCRATCH'].forEach(tile);
+
+  function drawZones() {
+    $('lLEFT').textContent = $('rhd').checked ? 'PASSENGER SIDE' : 'DRIVER SIDE';
+    $('lRIGHT').textContent = $('rhd').checked ? 'DRIVER SIDE' : 'PASSENGER SIDE';
+    ZONES.forEach(function (z) { $('c' + side(z)).textContent = zcount[z]; });
+  }
+  function lightZone(z, low) {
+    ['FRONT', 'REAR', 'LEFT', 'RIGHT'].forEach(function (k) { $('z' + k).setAttribute('class', 'zone'); });
+    clearTimeout(ztimer);
+    if (!z) return;
+    var el = $('z' + side(z));
+    el.setAttribute('class', 'zone lit' + (low ? ' low' : ''));
+    ztimer = setTimeout(function () { el.setAttribute('class', 'zone'); }, LIT_MS);
+  }
+
+  function setState(kind, text) {
+    $('dot').className = 'dot' + (kind ? ' ' + kind : '');
+    $('board').textContent = dev ? (dev.name || 'Board') : 'No board';
+    $('state').textContent = text;
+    $('disconnect').disabled = !dev;
+  }
+
+  function showLast(e) {
+    $('lastcls').textContent = e.cls; $('lastcls').style.color = COLORS[e.cls] || '';
+    var z = $('lastzone'); z.textContent = '';
+    if (e.cls === 'IMPACT') {
+      z.appendChild(document.createTextNode(e.zone ? ZNAME[e.zone] || e.zone : e.zoneMissing ? 'Zone not received' : 'Zone: waiting…'));
+      if (e.zone && e.low) { var b = document.createElement('span'); b.className = 'badge'; b.textContent = 'low confidence'; z.appendChild(b); }
+    } else z.textContent = 'No zone for this class';
+    $('lastinfo').textContent = clock(e.at) + '  ·  type score ' + num(e.pType, 2) + '  ·  damage score ' + num(e.pDamage, 2) +
+      (isFinite(e.lat) ? '  ·  delay ' + e.lat.toFixed(0) + ' ms' : '') + (e.muted ? '  ·  muted on the board' : '');
+    var box = $('probs'); box.textContent = '';
+    if (e.pz) ZONES.forEach(function (k, i) {
+      var r = document.createElement('div'); r.className = 'pb' + (k === e.zone ? ' win' : '');
+      var a = document.createElement('span'); a.textContent = ZNAME[k];
+      var t = document.createElement('span'); t.className = 't'; var f = document.createElement('i');
+      f.style.width = Math.max(0, Math.min(100, e.pz[i] * 100)).toFixed(1) + '%'; t.appendChild(f);
+      var v = document.createElement('span'); v.textContent = num(e.pz[i], 2);
+      r.appendChild(a); r.appendChild(t); r.appendChild(v); box.appendChild(r);
+    });
+  }
+
+  function fillRow(e) {
+    var tr = e.tr; tr.textContent = '';
+    function td(txt, r) { var d = document.createElement('td'); if (r) d.className = 'r'; d.textContent = txt; tr.appendChild(d); return d; }
+    td(e.n, true); td(clock(e.at));
+    var c = td(''); var sq = document.createElement('span'); sq.className = 'sq'; sq.style.background = COLORS[e.cls] || '#8FA3B0';
+    c.appendChild(sq); c.appendChild(document.createTextNode(e.cls + (e.muted ? ' (muted)' : '')));
+    td(e.cls !== 'IMPACT' ? '—' : e.zone ? (ZNAME[e.zone] || e.zone) + (e.low ? ' (low conf.)' : '') : e.zoneMissing ? 'not received' : '…');
+    td(e.zone ? num(e.pMax, 2) : '', true); td(num(e.pType, 4), true); td(num(e.pDamage, 4), true); td(isFinite(e.lat) ? e.lat.toFixed(0) : '', true);
+  }
+
+  // EVT,<CLASS>,<t_s>,<p_type>,<p_damage>,<latency_ms>,-1,BMWD,<CLASS>   (MUTED,... = same event, muted on the board)
+  function onEvt(p, muted) {
+    var cls = p[1]; if (!cls) return;
+    var now = new Date(), t = tile(cls);
+    var e = { n: ++seq, at: now, cls: cls, t: p[2], pType: parseFloat(p[3]), pDamage: parseFloat(p[4]), lat: parseFloat(p[5]), muted: muted,
+              zone: '', low: false, pz: null, pMax: NaN, margin: NaN, zoneMissing: false, board: dev ? (dev.name || '') : '', tr: document.createElement('tr') };
+    t.count++; t.v.textContent = t.count; t.l.textContent = clock(now).slice(0, 8) + '  ·  score ' + num(e.pType, 2);
+    t.el.classList.add('lit'); clearTimeout(t.timer); t.timer = setTimeout(function () { t.el.classList.remove('lit'); }, LIT_MS);
+    events.push(e); fillRow(e);
+    var log = $('log'); log.insertBefore(e.tr, log.firstChild);
+    while (log.children.length > MAX_ROWS) log.removeChild(log.lastChild);
+    $('empty').style.display = 'none'; $('csv').disabled = false;
+    if (cls !== 'IMPACT') lightZone('', false);
+    else setTimeout(function () { if (!e.zone) { e.zoneMissing = true; fillRow(e); if (events[events.length - 1] === e) showLast(e); } }, LOC_WAIT_MS);
+    showLast(e);
+  }
+  // LOC,<t_s>,<ZONE>,<p_front>,<p_rear>,<p_driver>,<p_passenger>,<p_max>,<margin>,<low_confidence>,<muted>
+  function onLoc(p) {
+    var e = null, i;
+    for (i = events.length - 1; i >= 0 && i >= events.length - 20; i--) if (events[i].cls === 'IMPACT' && events[i].t === p[1] && !events[i].zone) { e = events[i]; break; }
+    if (!e || ZONES.indexOf(p[2]) < 0) return;
+    e.zone = p[2]; e.pz = [parseFloat(p[3]), parseFloat(p[4]), parseFloat(p[5]), parseFloat(p[6])];
+    e.pMax = parseFloat(p[7]); e.margin = parseFloat(p[8]); e.low = p[9] === '1'; e.zoneMissing = false;
+    zcount[e.zone]++; drawZones(); fillRow(e);
+    if (events[events.length - 1] === e) { lightZone(e.zone, e.low); showLast(e); }
+  }
+  function onLine(line) {
+    var p = line.replace(/[\0\r]/g, '').trim().split(',');
+    if (p[0] === 'EVT' && p.length >= 6) onEvt(p, false);
+    else if (p[0] === 'MUTED' && p.length >= 6) onEvt(p, true);
+    else if (p[0] === 'LOC' && p.length >= 10) onLoc(p);
+    else if (p[0] === 'BOOT' && p[2]) $('fw').textContent = 'firmware ' + p[2];
+  }
+  function onText(g, chunk) {
+    if (g !== gen) return;
+    var parts = (buf + chunk).split('\n'); buf = parts.pop().slice(-1500);
+    parts.forEach(onLine);
+  }
+  function onHello(g, chunk) {
+    if (g !== gen) return;
+    var s = (hbuf + chunk).replace(/[\0\r]/g, ''); hbuf = '';
+    s.split('\n').forEach(function (l) { var p = l.trim().split(','); if (p[0] === 'HELLO' && p[2]) $('fw').textContent = 'firmware ' + p[2]; });
+  }
+
+  function connect() {
+    if (!dev) return;
+    var g = ++gen;
+    connected = false; buf = ''; hasText = false;
+    setState('wait', 'Connecting…');
+    dev.gatt.connect().then(function (server) {
+      if (g !== gen) return null;
+      return server.getPrimaryService(NUS).then(function (svc) {
+        return Promise.all([svc.getCharacteristic(TEXT).catch(function () { return null; }), svc.getCharacteristic(TX).catch(function () { return null; })]);
+      }, function (e) { e.noService = true; throw e; });
+    }).then(function (ch) {
+      if (!ch || g !== gen) return null;
+      if (!ch[0]) { var e = new Error('no text'); e.noText = true; throw e; }
+      ch[0].addEventListener('characteristicvaluechanged', function (ev) {
+        var v = ev.target.value; onText(g, dec.decode(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)));
+      });
+      if (ch[1]) ch[1].addEventListener('characteristicvaluechanged', function (ev) {
+        var v = ev.target.value; onHello(g, dec.decode(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)));
+      });
+      return ch[0].startNotifications().then(function () { return ch[1] ? ch[1].startNotifications().catch(function () { /* nothing */ }) : null; }).then(function () { return true; });
+    }).then(function (ok) {
+      if (!ok || g !== gen) return;
+      connected = true; hasText = true;
+      setState('ok', 'Connected, listening for events.');
+    }).catch(function (e) {
+      if (g !== gen) return;
+      connected = false;
+      if (e && e.noText) { setState('bad', 'This board has no text channel: its firmware cannot report the impact zone.'); return; }
+      setState('bad', e && e.noService ? 'This device does not have the VMS event service. Retrying…' : 'Board not reachable. Retrying…');
+      retry(g);
+    });
+  }
+  function retry(g) { setTimeout(function () { if (g === gen && wanted && dev && !connected) connect(); }, RETRY_MS); }
+  function onDisconnected() {
+    connected = false;
+    if (!wanted) return;
+    setState('wait', 'Connection lost. Reconnecting…');
+    retry(gen);
+  }
+
+  $('connect').addEventListener('click', function () {
+    navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'Vms' }], optionalServices: [NUS] }).then(function (d) {
+      if (dev && dev !== d) { wanted = false; gen++; try { dev.gatt.disconnect(); } catch (e) { /* nothing */ } }
+      if (dev !== d) { dev = d; dev.addEventListener('gattserverdisconnected', onDisconnected); $('fw').textContent = ''; }
+      wanted = true;
+      connect();
+    }).catch(function (e) {
+      if (e && e.name === 'NotFoundError') return;   // dialog closed without choosing
+      setState(dev && connected ? 'ok' : 'bad', 'Could not open the Bluetooth dialog: ' + (e && e.message ? e.message : e));
+    });
+  });
+  $('disconnect').addEventListener('click', function () {
+    wanted = false; gen++;
+    try { if (dev && dev.gatt.connected) dev.gatt.disconnect(); } catch (e) { /* nothing */ }
+    connected = false; dev = null; $('fw').textContent = '';
+    setState('', 'Disconnected. Press “Connect board” to connect again.');
+  });
+  $('rhd').addEventListener('change', function () { drawZones(); lightZone('', false); });
+
+  $('reset').addEventListener('click', function () {
+    if (events.length && !confirm('Reset the counters and clear the event list?')) return;
+    events = []; seq = 0; ZONES.forEach(function (z) { zcount[z] = 0; }); drawZones(); lightZone('', false);
+    Object.keys(tiles).forEach(function (c) {
+      var t = tiles[c]; t.count = 0; t.v.textContent = '0'; t.l.textContent = ''; t.el.classList.remove('lit'); clearTimeout(t.timer);
+    });
+    $('log').textContent = ''; $('empty').style.display = ''; $('csv').disabled = true;
+    $('lastcls').textContent = '—'; $('lastcls').style.color = ''; $('lastzone').textContent = ''; $('lastinfo').textContent = 'No events yet.'; $('probs').textContent = '';
+  });
+
+  $('csv').addEventListener('click', function () {
+    var rows = ['n,date,time,class,zone,zone_low_confidence,p_front,p_rear,p_driver_side,p_passenger_side,zone_score,zone_margin,type_score,damage_score,delay_ms,board_time_s,muted,board'];
+    events.forEach(function (e) {
+      var d = e.at, z = e.pz || ['', '', '', ''];
+      rows.push([e.n, d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()), clock(d), e.cls, e.zone, e.zone ? (e.low ? 1 : 0) : '',
+                 z[0], z[1], z[2], z[3], num(e.pMax, 4), num(e.margin, 4), num(e.pType, 4), num(e.pDamage, 4), isFinite(e.lat) ? e.lat.toFixed(0) : '',
+                 e.t, e.muted ? 1 : 0, e.board].join(','));
+    });
+    var d = new Date(), a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([rows.join('\r\n') + '\r\n'], { type: 'text/csv' }));
+    a.download = 'vms_direction_' + d.getFullYear() + two(d.getMonth() + 1) + two(d.getDate()) + '_' + two(d.getHours()) + two(d.getMinutes()) + two(d.getSeconds()) + '.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+  });
+
+  window.addEventListener('beforeunload', function (e) { if (events.length) { e.preventDefault(); e.returnValue = ''; } });
+  drawZones();
+  if (!navigator.bluetooth) { $('nobt').style.display = 'block'; $('connect').disabled = true; setState('bad', 'Bluetooth is not available in this browser.'); }
+})();
+</script>
+</body>
+</html>
