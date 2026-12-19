@@ -11,6 +11,8 @@
      Panel order: front bumper, hood, front fender driver / passenger, front door driver / passenger, rear door driver / passenger,
      rear quarter driver / passenger, trunk, rear bumper.
      On connection the page sends: CAND:0, FEAT:1 (light Bluetooth traffic), P:dir_mode=1 (12 panels), P?.
+     The “Detail” selector shows the four areas (front, rear, driver side, passenger side: DIR line, any 6.6-dir firmware)
+     or the twelve panels (PNL line, 6.6-dir2-f or later). The choice is remembered by the browser.
      Self-contained: no external files, nothing is sent anywhere. -->
 <style>
   :root {
@@ -63,6 +65,7 @@
   .wheel { fill: var(--dim); }
   .pl, .pv, .hint { pointer-events: none; text-anchor: middle; }
   .pl { font-size: 10.5px; font-weight: 650; fill: var(--dim); paint-order: stroke; stroke: var(--panel); stroke-width: 3px; stroke-linejoin: round; }
+  .pls { font-size: 8.8px; }
   .pv { font-size: 21px; font-weight: 700; fill: var(--text); font-variant-numeric: tabular-nums; paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round; }
   .hint { font-size: 12px; fill: var(--dim); }
   #tmark { pointer-events: none; display: none; }
@@ -92,7 +95,7 @@
   .sq { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 7px; }
   #others { color: var(--dim); font-size: 13px; margin-top: 8px; font-variant-numeric: tabular-nums; }
   #chk { font-size: 14px; } #chk b { font-variant-numeric: tabular-nums; }
-  #chkstat { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+  #chkstat { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 8px; margin-top: 8px; }
   #chkstat > div { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; text-align: center; }
   #chkstat .v { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
   #chkstat .l { font-size: 12px; color: var(--dim); }
@@ -124,6 +127,7 @@
   <div class="status"><span id="dot" class="dot"></span><span id="board">No board</span><span id="state">Press “Connect board” and pick the board (its name starts with Vms).</span><span class="grow"></span><span id="fw"></span></div>
 
   <div class="bar">
+    <span class="k">Detail</span><span class="seg" id="segd"><button data-d="areas" class="on">4 areas</button><button data-d="panels">12 panels</button></span>
     <span class="k">Show</span><span class="seg" id="segs"><button data-s="last" class="on">Last strike</button><button data-s="count">All strikes</button></span>
     <span class="k">Sensors</span><span class="seg" id="segm"><button data-m="2" class="on">All sensors</button><button data-m="0">Accelerometer</button><button data-m="1">Microphones</button></span>
     <span class="k">Car</span><select id="carsel" disabled aria-label="Car model"><option value="0">BMW</option><option value="1">Kia</option></select>
@@ -135,34 +139,45 @@
 
   <div class="main">
     <div class="panel">
-      <h2 id="cartitle">Panel scores of the last strike</h2>
-      <svg id="car" viewBox="0 0 320 524" role="img" aria-label="Car seen from above, divided into twelve panels">
+      <h2 id="cartitle">Area scores of the last strike</h2>
+      <svg id="car" viewBox="0 0 320 524" role="img" aria-label="Car seen from above, divided into four areas or twelve panels">
         <text class="hint" x="160" y="13">FRONT</text>
         <rect class="wheel" x="36" y="92" width="13" height="50" rx="3"/><rect class="wheel" x="271" y="92" width="13" height="50" rx="3"/>
         <rect class="wheel" x="36" y="376" width="13" height="50" rx="3"/><rect class="wheel" x="271" y="376" width="13" height="50" rx="3"/>
         <rect class="wheel" x="38" y="172" width="11" height="7" rx="2"/><rect class="wheel" x="271" y="172" width="11" height="7" rx="2"/>
-        <path id="pBF" class="pn" d="M84 22 H236 Q270 22 270 56 V62 H50 V56 Q50 22 84 22 Z"/>
-        <rect id="pQF_L" class="pn" x="50" y="68" width="60" height="94"/><rect id="pHOOD" class="pn" x="116" y="68" width="88" height="94"/><rect id="pQF_R" class="pn" x="210" y="68" width="60" height="94"/>
-        <rect id="pDF_L" class="pn" x="50" y="168" width="60" height="90"/><rect id="pDF_R" class="pn" x="210" y="168" width="60" height="90"/>
-        <rect id="pDR_L" class="pn" x="50" y="264" width="60" height="90"/><rect id="pDR_R" class="pn" x="210" y="264" width="60" height="90"/>
         <rect class="cab" x="116" y="168" width="88" height="186" rx="8"/>
         <path class="glass" d="M124 204 Q160 190 196 204 M124 322 Q160 334 196 322"/>
-        <rect id="pQR_L" class="pn" x="50" y="360" width="60" height="84"/><rect id="pTRUNK" class="pn" x="116" y="360" width="88" height="84"/><rect id="pQR_R" class="pn" x="210" y="360" width="60" height="84"/>
-        <path id="pBR" class="pn" d="M50 450 H270 V462 Q270 496 236 496 H84 Q50 496 50 462 Z"/>
-        <text class="pl" x="120" y="48">FRONT BUMPER</text><text id="vBF" class="pv" x="214" y="51"></text>
-        <text class="pl" x="160" y="90">HOOD</text><text id="vHOOD" class="pv" x="160" y="126"></text>
-        <text class="pl" x="80" y="90">FENDER</text><text id="vQF_L" class="pv" x="80" y="126"></text><text class="pl" x="240" y="90">FENDER</text><text id="vQF_R" class="pv" x="240" y="126"></text>
-        <text class="pl" x="80" y="190">DOOR F</text><text id="vDF_L" class="pv" x="80" y="226"></text><text class="pl" x="240" y="190">DOOR F</text><text id="vDF_R" class="pv" x="240" y="226"></text>
-        <text class="pl" x="80" y="286">DOOR R</text><text id="vDR_L" class="pv" x="80" y="322"></text><text class="pl" x="240" y="286">DOOR R</text><text id="vDR_R" class="pv" x="240" y="322"></text>
-        <text class="pl" x="80" y="382">QUARTER</text><text id="vQR_L" class="pv" x="80" y="418"></text><text class="pl" x="240" y="382">QUARTER</text><text id="vQR_R" class="pv" x="240" y="418"></text>
-        <text class="pl" x="160" y="382">TRUNK</text><text id="vTRUNK" class="pv" x="160" y="418"></text>
-        <text class="pl" x="120" y="478">REAR BUMPER</text><text id="vBR" class="pv" x="214" y="481"></text>
+        <g id="g4">
+          <path id="aF" class="pn" d="M84 22 H236 Q270 22 270 56 V62 H204 V162 H116 V62 H50 V56 Q50 22 84 22 Z"/>
+          <rect id="aL" class="pn" x="50" y="68" width="60" height="376"/><rect id="aR" class="pn" x="210" y="68" width="60" height="376"/>
+          <path id="aB" class="pn" d="M116 360 H204 V450 H270 V462 Q270 496 236 496 H84 Q50 496 50 462 V450 H116 Z"/>
+          <text class="pl" x="160" y="90">FRONT</text><text id="vaF" class="pv" x="160" y="126"></text>
+          <text id="laL" class="pl pls" x="80" y="232">DRIVER</text><text class="pl pls" x="80" y="244">SIDE</text><text id="vaL" class="pv" x="80" y="280"></text>
+          <text id="laR" class="pl pls" x="240" y="232">PASSENGER</text><text class="pl pls" x="240" y="244">SIDE</text><text id="vaR" class="pv" x="240" y="280"></text>
+          <text class="pl" x="160" y="382">REAR</text><text id="vaB" class="pv" x="160" y="418"></text>
+        </g>
+        <g id="g12" style="display:none">
+          <path id="pBF" class="pn" d="M84 22 H236 Q270 22 270 56 V62 H50 V56 Q50 22 84 22 Z"/>
+          <rect id="pQF_L" class="pn" x="50" y="68" width="60" height="94"/><rect id="pHOOD" class="pn" x="116" y="68" width="88" height="94"/><rect id="pQF_R" class="pn" x="210" y="68" width="60" height="94"/>
+          <rect id="pDF_L" class="pn" x="50" y="168" width="60" height="90"/><rect id="pDF_R" class="pn" x="210" y="168" width="60" height="90"/>
+          <rect id="pDR_L" class="pn" x="50" y="264" width="60" height="90"/><rect id="pDR_R" class="pn" x="210" y="264" width="60" height="90"/>
+          <rect id="pQR_L" class="pn" x="50" y="360" width="60" height="84"/><rect id="pTRUNK" class="pn" x="116" y="360" width="88" height="84"/><rect id="pQR_R" class="pn" x="210" y="360" width="60" height="84"/>
+          <path id="pBR" class="pn" d="M50 450 H270 V462 Q270 496 236 496 H84 Q50 496 50 462 Z"/>
+          <text class="pl" x="120" y="48">FRONT BUMPER</text><text id="vBF" class="pv" x="214" y="51"></text>
+          <text class="pl" x="160" y="90">HOOD</text><text id="vHOOD" class="pv" x="160" y="126"></text>
+          <text class="pl" x="80" y="90">FENDER</text><text id="vQF_L" class="pv" x="80" y="126"></text><text class="pl" x="240" y="90">FENDER</text><text id="vQF_R" class="pv" x="240" y="126"></text>
+          <text class="pl" x="80" y="190">DOOR F</text><text id="vDF_L" class="pv" x="80" y="226"></text><text class="pl" x="240" y="190">DOOR F</text><text id="vDF_R" class="pv" x="240" y="226"></text>
+          <text class="pl" x="80" y="286">DOOR R</text><text id="vDR_L" class="pv" x="80" y="322"></text><text class="pl" x="240" y="286">DOOR R</text><text id="vDR_R" class="pv" x="240" y="322"></text>
+          <text class="pl" x="80" y="382">QUARTER</text><text id="vQR_L" class="pv" x="80" y="418"></text><text class="pl" x="240" y="382">QUARTER</text><text id="vQR_R" class="pv" x="240" y="418"></text>
+          <text class="pl" x="160" y="382">TRUNK</text><text id="vTRUNK" class="pv" x="160" y="418"></text>
+          <text class="pl" x="120" y="478">REAR BUMPER</text><text id="vBR" class="pv" x="214" y="481"></text>
+        </g>
         <text id="sideL" class="hint" x="22" y="262" transform="rotate(-90 22 262)">driver side</text><text id="sideR" class="hint" x="298" y="262" transform="rotate(90 298 262)">passenger side</text>
         <text class="hint" x="160" y="518">REAR</text>
         <g id="tmark"><circle r="6.5"/><path d="M-11 0 H-3 M3 0 H11 M0 -11 V-3 M0 3 V11"/></g>
       </svg>
       <div class="legend"><span id="lg0">score 0</span><span class="ramp"></span><span id="lg1">1</span>
-        <span><i class="w"></i>recognised panel</span><span><i class="n"></i>not verified</span><span><i class="t"></i>panel you strike</span></div>
+        <span><i class="w"></i><span id="lgw">recognised area</span></span><span id="lgn" style="display:none"><i class="n"></i>not verified</span><span><i class="t"></i><span id="lgt">area you strike</span></span></div>
     </div>
     <div>
       <div id="tiles" class="tiles"></div>
@@ -176,7 +191,7 @@
       </div>
       <div class="panel" id="chk">
         <h2>Check</h2>
-        <div id="chktxt">Click a panel on the car to mark where you are striking; click it again to clear. Each strike is then compared with it.</div>
+        <div id="chktxt">Click an area on the car to mark where you are striking; click it again to clear. Each strike is then compared with it.</div>
         <div id="chkstat"></div>
       </div>
     </div>
@@ -184,18 +199,20 @@
 
   <div class="logbox">
     <table>
-      <thead><tr><th class="r">#</th><th>Time</th><th>Event</th><th class="r">Score</th><th>Panel</th><th class="r">Score</th><th>Second</th><th>Zone (4)</th><th>Struck</th><th class="r">Peak mg</th><th>Car</th></tr></thead>
+      <thead><tr><th class="r">#</th><th>Time</th><th>Event</th><th class="r">Score</th><th id="thA">Area</th><th class="r">Score</th><th>Second</th><th id="thB">Panel (12)</th><th>Struck</th><th class="r">Peak mg</th><th>Car</th></tr></thead>
       <tbody id="log"></tbody>
     </table>
     <div id="empty" class="empty">Strikes located by the board appear here, newest first.</div>
   </div>
 
   <p class="note">For the experimental firmware 6.6-dir2-f / 6.6-dir3-f / 6.6-dir3cf (classification identical to 6.6-scr3-f). After an IMPACT or a SCRATCH the board
-    scores the twelve panels of the car three times: with the accelerometer only, with the microphones only, with all sensors. The stronger the colour of a panel, the higher
-    its score; the recognised panel has the thick outline, the second one a thin outline. Scores are model scores, not calibrated probabilities.
-    Panel recognition is experimental: in validation the exact panel was right in about 4 BMW impacts out of 10 and 6 Kia impacts out of 10;
-    the four-zone answer (front, rear, driver side, passenger side) is more reliable. Panels marked “not verified” had strikes on one day only in the
-    training data, so their answer could not be checked. No scratch was used for training: the panel of a SCRATCH is an extrapolation.
+    locates the strike three times: with the accelerometer only, with the microphones only, with all sensors. “4 areas” shows the answer on four areas of the car
+    (front, rear, driver side, passenger side); “12 panels” shows the score of each of the twelve panels. The stronger the colour, the higher the score;
+    the recognised area or panel has the thick outline, the second one a thin outline. Scores are model scores, not calibrated probabilities.
+    The four areas are the more reliable answer: in validation the area was right in about 7 BMW impacts out of 10 and 6 Kia impacts out of 10 with all sensors,
+    the exact panel in about 4 BMW impacts out of 10 and 6 Kia impacts out of 10 (on fewer panels). The fenders and the rear quarters belong to the side areas.
+    Panels marked “not verified” had strikes on one day only in the training data, so their answer could not be checked. No scratch was used for training:
+    the location of a SCRATCH is an extrapolation. With firmware 6.6-dir1-f only the four areas are available.
     When it connects, the page switches the board to 12 panels and turns off the per-candidate lines; car and detail go back to the defaults when the board
     is powered off. Nothing is stored or sent elsewhere.</p>
 </div>
@@ -224,7 +241,8 @@
 
   var $ = function (id) { return document.getElementById(id); };
   var dec = new TextDecoder(), enc = new TextEncoder();
-  var rx = null, board = {}, wq = Promise.resolve(), view = 2, show = 'last', last = null, target = -1;
+  var rx = null, board = {}, wq = Promise.resolve(), view = 2, show = 'last', last = null, target = -1, tzone = '', detail = 'areas';
+  try { if (localStorage.getItem('vmsPanelMapDetail') === 'panels') detail = 'panels'; } catch (e0) { /* no storage: start with the four areas */ }
   var dev = null, gen = 0, connected = false, wanted = false, lastRx = 0, restarts = 0;
   var buf = '', hbuf = '';
   var tiles = {}, events = [], seq = 0, ftimer = 0;
@@ -236,6 +254,15 @@
   function pel(i) { var m = /^(.*)_(D|P)$/.exec(PIDS[i]); return !m ? PIDS[i] : m[1] + '_' + (((m[2] === 'D') !== $('rhd').checked) ? 'L' : 'R'); }
   function pidx(el) { for (var i = 0; i < 12; i++) if ('p' + pel(i) === el.id) return i; return -1; }
   function top(p) { if (!p) return []; var o = p.map(function (v, i) { return i; }).sort(function (a, b) { return p[b] - p[a]; }); return p[o[0]] > 0 ? o : []; }
+  // the four areas, in the order of the DIR line: front, rear, driver side, passenger side
+  function ael(k) { return k === 0 ? 'aF' : k === 1 ? 'aB' : ((k === 2) !== $('rhd').checked) ? 'aL' : 'aR'; }
+  function aidx(el) { for (var k = 0; k < 4; k++) if (ael(k) === el.id) return k; return -1; }
+  function ztop(a) {   // areas from the highest score down, the area chosen by the board first
+    if (!a || !a.zone) return [];
+    var o = [0, 1, 2, 3].sort(function (x, y) { return a.p[y] - a.p[x]; }), w = ZONES.indexOf(a.zone);
+    o.splice(o.indexOf(w), 1); o.unshift(w); return o;
+  }
+  function zcounts() { var c = [0, 0, 0, 0]; events.forEach(function (e) { var k = ZONES.indexOf(e.a[view].zone); if (k >= 0) c[k]++; }); return c; }
   function counts() { var c = PIDS.map(function () { return 0; }); events.forEach(function (e) { var o = e.pn ? top(e.pn[view]) : []; if (o.length) c[o[0]]++; }); return c; }
 
   function tile(c) {
@@ -249,28 +276,56 @@
   }
   ['IMPACT', 'SCRATCH'].forEach(tile);
 
-  // ---- the car: fill = score of the last strike (or number of strikes recognised on that panel)
+  // ---- the car: fill = score of the last strike (or number of strikes recognised there); four areas or twelve panels
+  function shade(v) { return v > 0 ? 'color-mix(in srgb, var(--heat) ' + Math.round(Math.max(0, Math.min(1, v)) * 100) + '%, var(--car))' : ''; }
   function paint(flash) {
-    var r = $('rhd').checked, e = last, c = counts(), mx = Math.max.apply(null, c), o = (show === 'last' && e && e.pn) ? top(e.pn[view]) : [];
-    var nv = UNVERIFIED[e && show === 'last' ? e.car : carName()] || [];
+    var r = $('rhd').checked, e = last, ar = detail === 'areas', what = ar ? 'area' : 'panel', mx, tel = null;
+    $('g4').style.display = ar ? '' : 'none'; $('g12').style.display = ar ? 'none' : '';
     $('sideL').textContent = r ? 'passenger side' : 'driver side'; $('sideR').textContent = r ? 'driver side' : 'passenger side';
-    $('cartitle').textContent = (show === 'last' ? 'Panel scores of the last strike' : 'Strikes recognised on each panel') + ' · ' + MODELS[view];
-    $('lg0').textContent = show === 'last' ? 'score 0' : '0 strikes'; $('lg1').textContent = show === 'last' ? '1' : String(Math.max(mx, 1));
+    $('cartitle').textContent = (show === 'last' ? (ar ? 'Area' : 'Panel') + ' scores of the last strike' : 'Strikes recognised ' + (ar ? 'in each area' : 'on each panel')) + ' · ' + MODELS[view];
+    $('lgw').textContent = 'recognised ' + what; $('lgt').textContent = what + ' you strike'; $('lgn').style.display = ar ? 'none' : '';
+    $('thA').textContent = ar ? 'Area' : 'Panel'; $('thB').textContent = ar ? 'Panel (12)' : 'Area (4)';
     clearTimeout(ftimer);
-    PIDS.forEach(function (k, i) {
-      var el = $('p' + pel(i)), v = 0, txt = '';
-      if (show === 'last') { if (o.length) { v = e.pn[view][i]; txt = v >= 0.005 ? num(v, 2) : ''; } }
-      else { v = mx ? c[i] / mx : 0; txt = c[i] ? String(c[i]) : ''; }
-      el.style.fill = v > 0 ? 'color-mix(in srgb, var(--heat) ' + Math.round(Math.max(0, Math.min(1, v)) * 100) + '%, var(--car))' : '';
-      var cls = 'pn' + (nv.indexOf(i) >= 0 ? ' nv' : '');
-      if (o.length && o[0] === i) cls += ' win' + (flash ? ' flash' : ''); else if (o.length > 1 && o[1] === i && e.pn[view][i] >= 0.005) cls += ' two';
-      el.setAttribute('class', cls);
-      $('v' + pel(i)).textContent = txt;
-    });
-    if (flash) ftimer = setTimeout(function () { PIDS.forEach(function (k, i) { $('p' + pel(i)).classList.remove('flash'); }); }, LIT_MS);
+    if (ar) {
+      var zc = zcounts(), zo = (show === 'last' && e) ? ztop(e.a[view]) : [];
+      mx = Math.max.apply(null, zc);
+      $('laL').textContent = r ? 'PASSENGER' : 'DRIVER'; $('laR').textContent = r ? 'DRIVER' : 'PASSENGER';
+      ZONES.forEach(function (z, k) {
+        var el = $(ael(k)), v = 0, txt = '';
+        if (show === 'last') { if (zo.length) { v = e.a[view].p[k]; txt = v >= 0.005 ? num(v, 2) : ''; } }
+        else { v = mx ? zc[k] / mx : 0; txt = zc[k] ? String(zc[k]) : ''; }
+        el.style.fill = shade(v);
+        var cls = 'pn';
+        if (zo.length && zo[0] === k) cls += ' win' + (flash ? ' flash' : ''); else if (zo.length > 1 && zo[1] === k && e.a[view].p[k] >= 0.005) cls += ' two';
+        el.setAttribute('class', cls);
+        $('v' + ael(k)).textContent = txt;
+      });
+      if (flash) ftimer = setTimeout(function () { ZONES.forEach(function (z, k) { $(ael(k)).classList.remove('flash'); }); }, LIT_MS);
+      if (tzone) tel = $(ael(ZONES.indexOf(tzone)));
+    } else {
+      var c = counts(), o = (show === 'last' && e && e.pn) ? top(e.pn[view]) : [];
+      var nv = UNVERIFIED[e && show === 'last' ? e.car : carName()] || [];
+      mx = Math.max.apply(null, c);
+      PIDS.forEach(function (k, i) {
+        var el = $('p' + pel(i)), v = 0, txt = '';
+        if (show === 'last') { if (o.length) { v = e.pn[view][i]; txt = v >= 0.005 ? num(v, 2) : ''; } }
+        else { v = mx ? c[i] / mx : 0; txt = c[i] ? String(c[i]) : ''; }
+        el.style.fill = shade(v);
+        var cls = 'pn' + (nv.indexOf(i) >= 0 ? ' nv' : '');
+        if (o.length && o[0] === i) cls += ' win' + (flash ? ' flash' : ''); else if (o.length > 1 && o[1] === i && e.pn[view][i] >= 0.005) cls += ' two';
+        el.setAttribute('class', cls);
+        $('v' + pel(i)).textContent = txt;
+      });
+      if (flash) ftimer = setTimeout(function () { PIDS.forEach(function (k, i) { $('p' + pel(i)).classList.remove('flash'); }); }, LIT_MS);
+      if (target >= 0) tel = $('p' + pel(target));
+    }
+    $('lg0').textContent = show === 'last' ? 'score 0' : '0 strikes'; $('lg1').textContent = show === 'last' ? '1' : String(Math.max(mx, 1));
     var tm = $('tmark');
-    if (target < 0) tm.style.display = 'none';
-    else { var b = $('p' + pel(target)).getBBox(); tm.setAttribute('transform', 'translate(' + (b.x + b.width - 13) + ' ' + (b.y + b.height - 13) + ')'); tm.style.display = 'block'; }
+    if (!tel) tm.style.display = 'none';
+    else {   // mark in the lower right corner of the area or panel (the front area is T-shaped: its corner is the hood's)
+      var b = tel.getBBox(), x = tel.id === 'aF' ? 191 : b.x + b.width - 13, y = b.y + b.height - 13;
+      tm.setAttribute('transform', 'translate(' + x + ' ' + y + ')'); tm.style.display = 'block';
+    }
   }
 
   function setState(kind, text) {
@@ -289,10 +344,14 @@
   }
   function listening() {
     if (!connected) return;
-    if (!isFinite(board.dir_mode)) setState(isFinite(board.event_threshold) ? 'bad' : 'ok',
-      isFinite(board.event_threshold) ? 'Connected, but this firmware cannot score the 12 panels (it needs 6.6-dir2-f or later).' : 'Connected, reading the settings…');
-    else if (board.dir_mode < 0.5) setState('wait', 'Connected, switching the board to 12 panels…');
-    else setState('ok', 'Connected, listening · car ' + (carName() === 'KIA' ? 'Kia' : 'BMW') + (restarts ? ' · link restarted ' + restarts + ' time' + (restarts > 1 ? 's' : '') : ''));
+    var ar = detail === 'areas', tail = ' · car ' + (carName() === 'KIA' ? 'Kia' : 'BMW') + (restarts ? ' · link restarted ' + restarts + ' time' + (restarts > 1 ? 's' : '') : '');
+    if (!isFinite(board.dir_mode)) {
+      if (!isFinite(board.event_threshold)) setState('ok', 'Connected, reading the settings…');
+      else if (ar && isFinite(board.dir_car)) setState('ok', 'Connected, listening · four areas only with this firmware' + tail);
+      else setState('bad', ar ? 'Connected, but this firmware cannot locate the strike (it needs 6.6-dir1-f or later).'
+                              : 'Connected, but this firmware cannot score the 12 panels (it needs 6.6-dir2-f or later).');
+    } else if (board.dir_mode < 0.5 && !ar) setState('wait', 'Connected, switching the board to 12 panels…');
+    else setState('ok', 'Connected, listening' + tail);
   }
   // P,event_threshold=0.525|0|1|0.005;...;dir_car=0|0|1|1;dir_mode=1|0|1|1   |   P:OK,dir_mode=1   |   P:ERR,...
   function onParam(line) {
@@ -307,6 +366,16 @@
   }
 
   function zoneTxt(e, m) { var a = e.a[m]; return a.zone ? ZNAME[a.zone] + ' ' + num(Math.max.apply(null, a.p), 2) : '—'; }
+  function struck(e) { return e.target >= 0 ? PNAME[e.target] : e.tz ? ZNAME[e.tz] : ''; }
+  function scoreBar(box, name, v, win, unverified) {
+    var r = document.createElement('div'); r.className = 'pb' + (win ? ' win' : '');
+    var nm = document.createElement('span'); nm.textContent = name;
+    if (unverified) { var q = document.createElement('span'); q.className = 'nvb'; q.textContent = 'not verified'; nm.appendChild(q); }
+    var t = document.createElement('span'); t.className = 't'; var f = document.createElement('i');
+    f.style.width = Math.max(0, Math.min(100, v * 100)).toFixed(1) + '%'; t.appendChild(f);
+    var s = document.createElement('span'); s.textContent = num(v, 2);
+    r.appendChild(nm); r.appendChild(t); r.appendChild(s); box.appendChild(r);
+  }
   function showLast() {
     var e = last, box = $('top3'); box.textContent = ''; $('others').textContent = '';
     if (!e) { $('lastcls').textContent = 'No strikes yet.'; $('lastpanel').textContent = '—'; $('lastinfo').textContent = ''; return; }
@@ -315,24 +384,33 @@
     var sq = document.createElement('span'); sq.className = 'sq'; sq.style.background = COLORS[e.cls] || '#8FA3B0';
     var b = document.createElement('b'); b.textContent = e.cls;
     lc.appendChild(sq); lc.appendChild(b); lc.appendChild(document.createTextNode('  ·  ' + clock(e.at) + '  ·  class score ' + num(e.pCls, 2)));
+    var head = 'peak ' + num(e.mg, 0) + ' mg  ·  car ' + (e.car === 'KIA' ? 'Kia' : e.car), st = struck(e) ? '  ·  struck: ' + struck(e) : '';
+    if (detail === 'areas') {
+      var zo = ztop(e.a[view]);
+      $('lastpanel').textContent = zo.length ? ZNAME[ZONES[zo[0]]] : 'Area not available';
+      $('lastinfo').textContent = head + (o.length ? '  ·  panel (12): ' + PNAME[o[0]] + ' ' + num(e.pn[view][o[0]], 2) : '') + st;
+      zo.forEach(function (k, n) { scoreBar(box, ZNAME[ZONES[k]], e.a[view].p[k], !n, false); });
+      $('others').textContent = [0, 1, 2].filter(function (m) { return m !== view; }).map(function (m) {
+        return MSHORT[m] + ': ' + (e.a[m].zone ? zoneTxt(e, m) : 'not available'); }).join('   ·   ');
+      return;
+    }
     $('lastpanel').textContent = o.length ? PNAME[o[0]] : e.pn ? 'Panel not available' : 'Waiting for the panel scores…';
-    $('lastinfo').textContent = 'peak ' + num(e.mg, 0) + ' mg  ·  car ' + (e.car === 'KIA' ? 'Kia' : e.car) + '  ·  zone (4): ' + zoneTxt(e, view) +
-      (e.target >= 0 ? '  ·  struck: ' + PNAME[e.target] : '');
-    o.slice(0, 3).forEach(function (i, n) {
-      var r = document.createElement('div'); r.className = 'pb' + (n ? '' : ' win');
-      var nm = document.createElement('span'); nm.textContent = PNAME[i];
-      if (nv.indexOf(i) >= 0) { var q = document.createElement('span'); q.className = 'nvb'; q.textContent = 'not verified'; nm.appendChild(q); }
-      var t = document.createElement('span'); t.className = 't'; var f = document.createElement('i');
-      f.style.width = Math.max(0, Math.min(100, e.pn[view][i] * 100)).toFixed(1) + '%'; t.appendChild(f);
-      var v = document.createElement('span'); v.textContent = num(e.pn[view][i], 2);
-      r.appendChild(nm); r.appendChild(t); r.appendChild(v); box.appendChild(r);
-    });
+    $('lastinfo').textContent = head + '  ·  area (4): ' + zoneTxt(e, view) + st;
+    o.slice(0, 3).forEach(function (i, n) { scoreBar(box, PNAME[i], e.pn[view][i], !n, nv.indexOf(i) >= 0); });
     if (e.pn) $('others').textContent = [0, 1, 2].filter(function (m) { return m !== view; }).map(function (m) {
       var q = top(e.pn[m]); return MSHORT[m] + ': ' + (q.length ? PNAME[q[0]] + ' ' + num(e.pn[m][q[0]], 2) : 'not available'); }).join('   ·   ');
   }
   function check() {
-    var n = 0, ex = 0, t2 = 0, zn = 0;
+    var ar = detail === 'areas', n = 0, ex = 0, t2 = 0, zn = 0;
     events.forEach(function (e) {
+      if (ar) {
+        var zo = e.tz ? ztop(e.a[view]) : []; if (!zo.length) return;   // no area marked, or no answer for this strike
+        var k = ZONES.indexOf(e.tz);
+        n++;
+        if (zo[0] === k) ex++;
+        if (zo[0] === k || zo[1] === k) t2++;
+        return;
+      }
       if (e.target < 0 || !e.pn) return;
       var o = top(e.pn[view]); if (!o.length) return;   // no panel scores for this strike
       n++;
@@ -340,11 +418,12 @@
       if (o[0] === e.target || o[1] === e.target) t2++;
       if (e.a[view].zone === PZONE[e.target]) zn++;
     });
-    $('chktxt').textContent = target >= 0 ? 'You are striking: ' + PNAME[target] + '. Click the panel again to clear, or click another one.'
-      : 'Click a panel on the car to mark where you are striking; click it again to clear. Each strike is then compared with it.';
+    var what = ar ? 'area' : 'panel', now = target >= 0 ? PNAME[target] + (ar ? ' (' + ZNAME[tzone] + ')' : '') : tzone ? ZNAME[tzone] + (ar ? '' : ' (area only: click a panel to check the exact panel)') : '';
+    $('chktxt').textContent = now ? 'You are striking: ' + now + '. Click the ' + what + ' again to clear, or click another one.'
+      : 'Click ' + (ar ? 'an area' : 'a panel') + ' on the car to mark where you are striking; click it again to clear. Each strike is then compared with it.';
     var box = $('chkstat'); box.textContent = '';
     if (!n) return;
-    [['Exact panel', ex], ['In the first two', t2], ['Right zone (4)', zn]].forEach(function (x) {
+    (ar ? [['Right area', ex], ['In the first two', t2]] : [['Exact panel', ex], ['In the first two', t2], ['Right area (4)', zn]]).forEach(function (x) {
       var d = document.createElement('div'), v = document.createElement('div'), l = document.createElement('div');
       v.className = 'v'; v.textContent = x[1] + ' / ' + n; l.className = 'l'; l.textContent = x[0]; d.appendChild(v); d.appendChild(l); box.appendChild(d);
     });
@@ -353,15 +432,22 @@
   function fillRow(e) {
     var tr = e.tr; tr.textContent = '';
     function td(txt, r) { var d = document.createElement('td'); if (r) d.className = 'r'; d.textContent = txt; tr.appendChild(d); return d; }
-    var o = e.pn ? top(e.pn[view]) : [];
+    var o = e.pn ? top(e.pn[view]) : [], zo = ztop(e.a[view]);
     td(e.n, true); td(clock(e.at));
     var c = td(''); var sq = document.createElement('span'); sq.className = 'sq'; sq.style.background = COLORS[e.cls] || '#8FA3B0';
     c.appendChild(sq); c.appendChild(document.createTextNode(e.cls));
     td(num(e.pCls, 2), true);
-    td(o.length ? PNAME[o[0]] : '—'); td(o.length ? num(e.pn[view][o[0]], 2) : '', true);
-    td(o.length > 1 ? PNAME[o[1]] + '  ' + num(e.pn[view][o[1]], 2) : '');
-    td(zoneTxt(e, view));
-    td(e.target >= 0 ? PNAME[e.target] + (o.length ? (o[0] === e.target ? '  ✓' : '  ✗') : '') : '');
+    if (detail === 'areas') {
+      td(zo.length ? ZNAME[ZONES[zo[0]]] : '—'); td(zo.length ? num(e.a[view].p[zo[0]], 2) : '', true);
+      td(zo.length > 1 ? ZNAME[ZONES[zo[1]]] + '  ' + num(e.a[view].p[zo[1]], 2) : '');
+      td(o.length ? PNAME[o[0]] + ' ' + num(e.pn[view][o[0]], 2) : '—');
+      td(e.tz ? struck(e) + (zo.length ? (ZONES[zo[0]] === e.tz ? '  ✓' : '  ✗') : '') : '');
+    } else {
+      td(o.length ? PNAME[o[0]] : '—'); td(o.length ? num(e.pn[view][o[0]], 2) : '', true);
+      td(o.length > 1 ? PNAME[o[1]] + '  ' + num(e.pn[view][o[1]], 2) : '');
+      td(zoneTxt(e, view));
+      td(e.target >= 0 ? PNAME[e.target] + (o.length ? (o[0] === e.target ? '  ✓' : '  ✗') : '') : struck(e));
+    }
     td(num(e.mg, 0), true); td(e.car === 'KIA' ? 'Kia' : e.car);
   }
   function redraw(flash) { events.forEach(fillRow); paint(flash); showLast(); check(); }
@@ -370,7 +456,7 @@
   function onDir(p) {
     var cls = p[2], now = new Date(), t = tile(cls), a = [], m;
     for (m = 0; m < 3; m++) { var o = 6 + 5 * m, z = ZONES.indexOf(p[o]) >= 0 ? p[o] : ''; a.push({ zone: z, p: [parseFloat(p[o + 1]), parseFloat(p[o + 2]), parseFloat(p[o + 3]), parseFloat(p[o + 4])] }); }
-    var e = { n: ++seq, at: now, cls: cls, t: p[1], pCls: parseFloat(p[3]), car: p[4], mg: parseFloat(p[5]), a: a, pn: null, target: target,
+    var e = { n: ++seq, at: now, cls: cls, t: p[1], pCls: parseFloat(p[3]), car: p[4], mg: parseFloat(p[5]), a: a, pn: null, target: target, tz: tzone,
               board: dev ? (dev.name || '') : '', tr: document.createElement('tr') };
     t.count++; t.v.textContent = t.count; t.l.textContent = clock(now) + '  ·  score ' + num(e.pCls, 2);
     t.el.classList.add('lit'); clearTimeout(t.timer); t.timer = setTimeout(function () { t.el.classList.remove('lit'); }, LIT_MS);
@@ -379,7 +465,7 @@
     var log = $('log'); log.insertBefore(e.tr, log.firstChild);
     while (log.children.length > MAX_ROWS) log.removeChild(log.lastChild);
     $('empty').style.display = 'none'; $('csv').disabled = false;
-    paint(); showLast();
+    paint(detail === 'areas'); showLast(); check();
   }
   // PNL,<t_s>,<CLASS>,<p_class>,<BMW|KIA>,<peak_mg>,<12 p ACC>,<12 p MIC>,<12 p ALL>   (follows its DIR line)
   function onPnl(p) {
@@ -389,7 +475,8 @@
     e.pn = [];
     for (m = 0; m < 3; m++) e.pn.push(p.slice(6 + 12 * m, 18 + 12 * m).map(parseFloat));
     fillRow(e); check();
-    if (last === e) { paint(true); showLast(); } else paint();
+    if (detail === 'areas') { if (last === e) showLast(); }   // the areas are already on the car: do not stop their flash
+    else if (last === e) { paint(true); showLast(); } else paint();
   }
   function onLine(line) {
     line = line.replace(/[\0\r]/g, '').trim();
@@ -498,22 +585,49 @@
   });
   $('rhd').addEventListener('change', function () { paint(); });
 
-  // click = the panel you are striking; hover = its numbers
-  [].forEach.call(document.querySelectorAll('#car .pn'), function (el) {
-    el.addEventListener('click', function () { var i = pidx(el); target = target === i ? -1 : i; paint(); check(); });
+  [].forEach.call($('segd').children, function (b) {
+    b.classList.toggle('on', b.getAttribute('data-d') === detail);
+    b.addEventListener('click', function () {
+      detail = b.getAttribute('data-d');
+      try { localStorage.setItem('vmsPanelMapDetail', detail); } catch (e) { /* not remembered */ }
+      [].forEach.call($('segd').children, function (x) { x.classList.toggle('on', x === b); });
+      redraw(); listening();
+    });
+  });
+
+  // click = the area or panel you are striking; hover = its numbers
+  function tipShow(ev, title, lines, warn) {
+    var tip = $('tip'); tip.textContent = '';
+    var b = document.createElement('b'); b.textContent = title; tip.appendChild(b);
+    lines.forEach(function (t) { var s = document.createElement('div'); s.textContent = t; tip.appendChild(s); });
+    if (warn) { var q = document.createElement('span'); q.textContent = warn; tip.appendChild(q); }
+    tip.style.display = 'block';
+    var x = ev.clientX + 14, y = ev.clientY + 14, w = tip.offsetWidth, h = tip.offsetHeight;
+    if (x + w > window.innerWidth - 6) x = ev.clientX - w - 10;
+    if (y + h > window.innerHeight - 6) y = ev.clientY - h - 10;
+    tip.style.left = Math.max(4, x) + 'px'; tip.style.top = Math.max(4, y) + 'px';
+  }
+  [].forEach.call(document.querySelectorAll('#g12 .pn'), function (el) {
+    el.addEventListener('click', function () { var i = pidx(el); target = target === i ? -1 : i; tzone = target >= 0 ? PZONE[target] : ''; paint(); check(); });
     el.addEventListener('mousemove', function (ev) {
-      var i = pidx(el), tip = $('tip'), e = last, c = counts(), car = e ? e.car : carName();
-      tip.textContent = '';
-      var b = document.createElement('b'); b.textContent = PNAME[i]; tip.appendChild(b);
-      function ln(t) { var s = document.createElement('div'); s.textContent = t; tip.appendChild(s); }
-      if (e && e.pn) [2, 0, 1].forEach(function (m) { ln('Last strike, ' + MODELS[m] + ': ' + num(e.pn[m][i], 2)); });
-      ln('Recognised here: ' + c[i] + ' of ' + events.length + ' strikes');
-      if ((UNVERIFIED[car] || []).indexOf(i) >= 0) { var s = document.createElement('span'); s.textContent = 'Not verified on ' + (car === 'KIA' ? 'Kia' : car) + ': strikes on one day only in the training data.'; tip.appendChild(s); }
-      tip.style.display = 'block';
-      var x = ev.clientX + 14, y = ev.clientY + 14, w = tip.offsetWidth, h = tip.offsetHeight;
-      if (x + w > window.innerWidth - 6) x = ev.clientX - w - 10;
-      if (y + h > window.innerHeight - 6) y = ev.clientY - h - 10;
-      tip.style.left = Math.max(4, x) + 'px'; tip.style.top = Math.max(4, y) + 'px';
+      var i = pidx(el), e = last, c = counts(), car = e ? e.car : carName(), lines = [];
+      if (e && e.pn) [2, 0, 1].forEach(function (m) { lines.push('Last strike, ' + MODELS[m] + ': ' + num(e.pn[m][i], 2)); });
+      lines.push('Recognised here: ' + c[i] + ' of ' + events.length + ' strikes');
+      tipShow(ev, PNAME[i], lines, (UNVERIFIED[car] || []).indexOf(i) >= 0 ? 'Not verified on ' + (car === 'KIA' ? 'Kia' : car) + ': strikes on one day only in the training data.' : '');
+    });
+    el.addEventListener('mouseleave', function () { $('tip').style.display = 'none'; });
+  });
+  [].forEach.call(document.querySelectorAll('#g4 .pn'), function (el) {
+    el.addEventListener('click', function () {
+      var z = ZONES[aidx(el)];
+      if (tzone === z && target < 0) tzone = ''; else { tzone = z; target = -1; }
+      paint(); check();
+    });
+    el.addEventListener('mousemove', function (ev) {
+      var k = aidx(el), e = last, c = zcounts(), lines = [];
+      if (e) [2, 0, 1].forEach(function (m) { if (e.a[m].zone) lines.push('Last strike, ' + MODELS[m] + ': ' + num(e.a[m].p[k], 2)); });
+      lines.push('Recognised here: ' + c[k] + ' of ' + events.length + ' strikes');
+      tipShow(ev, ZNAME[ZONES[k]], lines, '');
     });
     el.addEventListener('mouseleave', function () { $('tip').style.display = 'none'; });
   });
@@ -530,13 +644,15 @@
 
   $('csv').addEventListener('click', function () {
     var K = ['acc', 'mic', 'all'];
-    var rows = ['n,date,time,class,class_score,car,peak_mg,struck_panel,' + K.map(function (k) { return k + '_panel,' + k + '_panel_score,' + k + '_second,' + k + '_zone'; }).join(',') +
-                ',board_time_s,board,' + K.map(function (k) { return PCSV.map(function (n) { return k + '_p_' + n; }).join(','); }).join(',')];
+    var rows = ['n,date,time,class,class_score,car,peak_mg,struck_panel,struck_area,' + K.map(function (k) { return k + '_panel,' + k + '_panel_score,' + k + '_second,' + k + '_zone'; }).join(',') +
+                ',board_time_s,board,' + K.map(function (k) { return PCSV.map(function (n) { return k + '_p_' + n; }).join(','); }).join(',') + ',' +
+                K.map(function (k) { return ['front', 'rear', 'driver_side', 'passenger_side'].map(function (n) { return k + '_area_' + n; }).join(','); }).join(',')];
     events.forEach(function (e) {
-      var d = e.at, r = [e.n, d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()), clock(d), e.cls, num(e.pCls, 4), e.car, num(e.mg, 0), e.target >= 0 ? PCSV[e.target] : ''];
+      var d = e.at, r = [e.n, d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()), clock(d), e.cls, num(e.pCls, 4), e.car, num(e.mg, 0), e.target >= 0 ? PCSV[e.target] : '', e.tz || ''];
       for (var m = 0; m < 3; m++) { var o = e.pn ? top(e.pn[m]) : []; r.push(o.length ? PCSV[o[0]] : '', o.length ? e.pn[m][o[0]] : '', o.length > 1 ? PCSV[o[1]] : '', e.a[m].zone); }
       r.push(e.t, e.board);
       for (m = 0; m < 3; m++) for (var i = 0; i < 12; i++) r.push(e.pn ? e.pn[m][i] : '');
+      for (m = 0; m < 3; m++) for (i = 0; i < 4; i++) r.push(e.a[m].zone ? e.a[m].p[i] : '');
       rows.push(r.join(','));
     });
     var d = new Date(), a = document.createElement('a');
