@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VMS · Twin log</title>
+<!-- VMS twin log (19/12/2026). Two IC6A boards on the same car, both over Bluetooth LE (Nordic UART Service):
+       reference board  = firmware 6.6-dir3-f  (classification 6.6-scr3-f + direction, lines C66 / FCA / EVT / F66 / DIR / PNL)
+       board under test = firmware dmg640r2-f  (BMW DAMAGE FAST 640 ms RC2, lines CDM / FCA / EVT / LOC / EPI / F84 / BST)
+     The page switches on CAND:1 and FEAT:2 on both, puts every line on one clock (this computer's), and for every strike
+     marked by the operator builds one record with the two traces side by side. Records go to the MQTT server
+     (topic vms/compare/<session>/strike) and to a JSON file. The MQTT password is typed by the user and stays in this browser. -->
+<style>
+  :root { --bg: #0f1418; --panel: #182026; --line: #2a353d; --text: #e9eef2; --dim: #93a1ab; --ok: #2dc653; --warn: #f4a024; --bad: #e5484d; --accent: #3b9eff; --a: #3b9eff; --b: #e8a33d; }
+  @media (prefers-color-scheme: light) { :root { --bg: #f3f5f7; --panel: #ffffff; --line: #d6dde3; --text: #14202a; --dim: #5c6b77; --a: #1f6fd0; --b: #b06a00; } }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.4 system-ui, "Segoe UI", Roboto, sans-serif; }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 14px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 12px; }
+  h1 { font-size: 20px; margin: 0; font-weight: 650; }
+  .grow { flex: 1 1 auto; }
+  button, select, input[type=text], input[type=password] { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+  button { cursor: pointer; } button:hover { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; border-color: var(--line); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 12px; }
+  .panel h2 { font-size: 12.5px; letter-spacing: .05em; text-transform: uppercase; color: var(--dim); margin: 0 0 8px; font-weight: 650; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 820px) { .two { grid-template-columns: 1fr; } }
+  .bd { border-left: 4px solid var(--c); }
+  .bd .top { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--dim); flex: none; }
+  .dot.ok { background: var(--ok); } .dot.wait { background: var(--warn); } .dot.bad { background: var(--bad); }
+  .bd .nm { font-weight: 650; } .bd .st, .bd .inf { color: var(--dim); font-size: 13.5px; }
+  .bd .inf { margin-top: 6px; font-variant-numeric: tabular-nums; min-height: 38px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+  .row label { color: var(--dim); font-size: 13px; }
+  #mark { font-size: 18px; padding: 14px 26px; }
+  #note { flex: 1 1 180px; min-width: 140px; }
+  .tot { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }
+  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  .tile .n { font-size: 12.5px; color: var(--dim); } .tile .v { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .tile .s { font-size: 12.5px; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .logbox { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: auto; max-height: 52vh; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 6px 9px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { position: sticky; top: 0; background: var(--panel); color: var(--dim); font-weight: 600; }
+  th.ga, td.ga { border-left: 3px solid var(--a); } th.gb, td.gb { border-left: 3px solid var(--b); }
+  .y { color: var(--ok); font-weight: 700; } .x { color: var(--bad); font-weight: 700; } .q { color: var(--dim); }
+  tr.auto td { background: color-mix(in srgb, var(--warn) 10%, transparent); }
+  .empty { padding: 18px; color: var(--dim); text-align: center; }
+  .note { color: var(--dim); font-size: 13px; margin-top: 12px; }
+  #nobt { display: none; border-color: var(--bad); }
+  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 16px; min-width: min(420px, 92vw); }
+  dialog::backdrop { background: rgba(0,0,0,.5); }
+  dialog label { display: block; color: var(--dim); font-size: 13px; margin: 8px 0 3px; } dialog input { width: 100%; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>VMS · Twin log</h1>
+    <span class="grow"></span>
+    <span id="mqst" class="st" style="color:var(--dim);font-size:13.5px">MQTT: off</span>
+    <button id="mqbtn">MQTT settings</button>
+    <button id="dljson" disabled>Download session (JSON)</button>
+    <button id="dlcsv" disabled>Summary (CSV)</button>
+  </header>
+
+  <div id="nobt" class="panel">This browser has no Web Bluetooth. Use Chrome or Edge on a Windows PC, a Mac or an Android phone, with Bluetooth switched on.</div>
+
+  <div class="two">
+    <div class="panel bd" id="bd0" style="--c:var(--a)"></div>
+    <div class="panel bd" id="bd1" style="--c:var(--b)"></div>
+  </div>
+
+  <div class="panel">
+    <h2>What you are about to strike</h2>
+    <div class="row">
+      <label for="car">Car</label><select id="car"><option>BMW</option><option>KIA</option><option>OTHER</option></select>
+      <label for="tcls">Action</label><select id="tcls"><option>IMPACT</option><option>SCRATCH</option><option>CONTACT</option><option value="NONE">NONE (disturbance)</option></select>
+      <label for="tpan">Panel</label><select id="tpan"></select>
+      <input type="text" id="note" placeholder="Tool, strength, anything useful (optional)" maxlength="120">
+      <button id="mark" class="primary" disabled>Mark strike (Space)</button>
+    </div>
+    <div class="note" style="margin-top:8px">Strike, then press the button or the space bar within 2 seconds. Everything the two boards saw around that moment goes into one record.
+      An event with no mark is saved anyway as “not marked”.</div>
+  </div>
+
+  <div class="tot" id="tot"></div>
+
+  <div class="logbox">
+    <table>
+      <thead><tr><th>#</th><th>Time</th><th>Truth</th>
+        <th class="ga">Reference: class</th><th>Zone (all / acc / mic)</th><th>Panel (all)</th><th>Cand.</th><th>Max sniffer</th>
+        <th class="gb">Under test: class</th><th>Zone</th><th>Cand.</th><th>Max damage</th><th>Max local / context</th><th>Sent</th></tr></thead>
+      <tbody id="log"></tbody>
+    </table>
+    <div id="empty" class="empty">Connect the two boards, then mark each strike. Records appear here, newest first.</div>
+  </div>
+
+  <p class="note">Reference board: firmware 6.6-dir3-f. Board under test: firmware dmg640r2-f. Either board can be connected in either box: the role comes from the firmware name.
+    On connection the page sends CAND:1 and FEAT:2 (features of every candidate) to both boards and dir_mode=1 to the reference board; these settings are lost when a board is powered off.
+    “Max damage” is the highest damage score among the candidates of the board under test around the strike, also when nothing was reported: compare it with the damage threshold shown in the board box.
+    The session file holds, for every record, the raw lines of both boards with their time relative to the mark, plus the complete log of each board.</p>
+</div>
+
+<dialog id="mqdlg">
+  <h2 style="margin:0 0 6px;font-size:16px">MQTT server</h2>
+  <label for="mqurl">Address</label><input type="text" id="mqurl">
+  <label for="mquser">User (needs write access)</label><input type="text" id="mquser">
+  <label for="mqpass">Password</label><input type="password" id="mqpass">
+  <label for="mqses">Session name (topic vms/compare/&lt;session&gt;/…)</label><input type="text" id="mqses">
+  <div class="row" style="margin-top:14px"><button id="mqsave" class="primary">Save and connect</button><button id="mqoff">Switch off</button><span class="grow"></span><button id="mqclose">Close</button></div>
+  <div class="note">The password stays in this browser. Without MQTT the page works the same: use “Download session”.</div>
+</dialog>
+
+<script>
+(function () {
+  'use strict';
+  var NUS = '6e400001-b5a3-f393-e0a9-e50e24dcca9e', RX = '6e400002-b5a3-f393-e0a9-e50e24dcca9e', TX = '6e400003-b5a3-f393-e0a9-e50e24dcca9e', TEXT = '6e400004-b5a3-f393-e0a9-e50e24dcca9e';
+  var PRE_MS = 3000, POST_MS = 1500, CLOSE_MS = 3200, AUTO_PRE = 1000, AUTO_POST = 1500, AUTO_WAIT = 4500, KEEP_MS = 90000, RAW_MAX = 60000, RETRY_MS = 3000, STORE = 'vms_twin_log';
+  var PANELS = ['BUMPER_FRONT_CENTER', 'HOOD_CENTER', 'QUARTERPANEL_FRONT_DRIVER', 'QUARTERPANEL_FRONT_PASSENGER', 'DOOR_FRONT_DRIVER', 'DOOR_FRONT_PASSENGER',
+                'DOOR_REAR_DRIVER', 'DOOR_REAR_PASSENGER', 'QUARTERPANEL_REAR_DRIVER', 'QUARTERPANEL_REAR_PASSENGER', 'TRUNK_CENTER', 'BUMPER_REAR_CENTER'];
+  var PNAME = ['Front bumper', 'Hood', 'Front fender, driver', 'Front fender, passenger', 'Front door, driver', 'Front door, passenger',
+               'Rear door, driver', 'Rear door, passenger', 'Rear quarter, driver', 'Rear quarter, passenger', 'Trunk', 'Rear bumper'];
+  var PZONE = ['FRONT', 'FRONT', 'DRIVER_SIDE', 'PASSENGER_SIDE', 'DRIVER_SIDE', 'PASSENGER_SIDE', 'DRIVER_SIDE', 'PASSENGER_SIDE', 'DRIVER_SIDE', 'PASSENGER_SIDE', 'REAR', 'REAR'];
+  var ZSHORT = { FRONT: 'Front', REAR: 'Rear', DRIVER_SIDE: 'Driver', PASSENGER_SIDE: 'Passenger' };
+  // line formats, copied into the session file for whoever reads it
+  var FORMATS = {
+    common: 'Every raw line is exactly what the board wrote. t_peak = seconds on the board clock; latency_ms = board time of the line minus t_peak. dt_ms in a record = estimated time of the peak minus the time of the mark, on the computer clock.',
+    FCA: 'FCA,<t_peak>,<n>,<base64>  features of EVERY candidate: n float32 little-endian (72 on the reference board, schema v66_fast_causal_72_fw_v1; 84 on the board under test, order of BMW DAMAGE FAST RC2)',
+    reference: {
+      C66: 'C66,<t_peak>,<t_ready>,<p_sniffer>,<accepted>,<chosen>,<class>,<rf_class>,<ambiguous>,<p_contact>,<p_impact>,<p_scratch>,<p_person>,<p_suspicious>,<p_max>,<margin>,<latency_ms>',
+      EVT: 'EVT,<class>,<t_peak>,<p_max>,<p_sniffer>,<latency_ms>,-1,V66F,<class>   (MUTED,... = same, muted on the board; AMB,<rf_class>,<t_peak>,<p_max>,<p_sniffer>,<latency_ms> = chosen but ambiguous, no event)',
+      F66: 'F66,<t_peak>,<class>,<rf_class>,<p_sniffer>,<p_max>,<base64 72 float32>',
+      DIR: 'DIR,<t_peak>,<class>,<p_class>,<BMW|KIA>,<peak_mg>,<zoneACC>,<pF>,<pR>,<pD>,<pP>,<zoneMIC>,<4 p>,<zoneALL>,<4 p>   only IMPACT / SCRATCH',
+      PNL: 'PNL,<t_peak>,<class>,<p_class>,<BMW|KIA>,<peak_mg>,<12 p ACC>,<12 p MIC>,<12 p ALL>   panel order: ' + PANELS.join(', ')
+    },
+    under_test: {
+      CDM: 'CDM,<t_peak>,<t_ready>,<p_damage>,<accepted>,0,<class>,NA,<type_low_confidence>,<p_impact>,<p_scratch>,<type_p_max>,<type_margin>,<latency_ms>,<p_local>,<p_context>,<anchor_frame>   (-1 = not computed)',
+      EVT: 'EVT,<class>,<t_peak>,<p_type_episode>,<p_damage>,<latency_ms>,-1,BMWD,<class>',
+      LOC: 'LOC,<t_peak>,<zone>,<p_front>,<p_rear>,<p_driver>,<p_passenger>,<p_max>,<margin>,<low_confidence>,<muted>,<provisional>   only IMPACT',
+      EPI: 'EPI,<t_peak>,<class>,<p_episode_impact>,<p_episode_scratch>,<episode_candidates>,<anchor_frame>,<emission_frame>,<t_emission>',
+      F84: 'F84,<t_peak>,<class>,<zone>,<p_damage>,<p_type>,<base64 84 float32>',
+      BST: 'BST,<frames>,<candidates>,<accepted>,<alarms>,<frames_without_acc>,<acc_samples>,<air_rail_samples>,<vib_rail_samples>,<max_pretrigger>,<max_p_local>,<max_p_context>,<max_p_damage>,<suppressed_conflicts>   adapter statistics, cumulative'
+    }
+  };
+
+  var $ = function (id) { return document.getElementById(id); };
+  var dec = new TextDecoder(), enc = new TextEncoder();
+  var saved = {}; try { saved = JSON.parse(localStorage.getItem(STORE) || '{}'); } catch (e) { saved = {}; }
+  var mq = { url: saved.url || 'wss://vps-2ce6561f.vps.ovh.ca/mqtt', user: saved.user || 'vms-pc', pass: saved.pass || '', on: !!saved.on, client: null, ok: false, sent: 0, failed: 0 };
+  var started = new Date();
+  function two(n) { return (n < 10 ? '0' : '') + n; }
+  function stamp(d) { return d.getFullYear() + two(d.getMonth() + 1) + two(d.getDate()) + '_' + two(d.getHours()) + two(d.getMinutes()) + two(d.getSeconds()); }
+  function clock(d) { return two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds()) + '.' + ('00' + d.getMilliseconds()).slice(-3); }
+  function num(x, n) { return isFinite(x) ? x.toFixed(n) : '—'; }
+  var session = saved.session && saved.day === stamp(started).slice(0, 8) ? saved.session : 'twin_' + stamp(started);
+  var records = [], seq = 0;
+
+  // ------------------------------------------------------------------ boards
+  function Board(slot) {
+    this.slot = slot; this.dev = null; this.gen = 0; this.connected = false; this.wanted = false; this.rx = null; this.wq = Promise.resolve();
+    this.buf = ''; this.fw = ''; this.params = {}; this.offs = []; this.recent = []; this.raw = []; this.rawDropped = 0;
+    this.nCand = 0; this.nEvt = 0; this.lastStat = ''; this.state = 'Not connected.'; this.kind = '';
+  }
+  var boards = [new Board(0), new Board(1)];
+  function role(b) { return /^dmg/i.test(b.fw) ? 'under_test' : /dir/i.test(b.fw) ? 'reference' : b.fw ? 'other' : ''; }
+  function byRole(r) { for (var i = 0; i < 2; i++) if (role(boards[i]) === r) return boards[i]; return null; }
+  function roleName(r) { return r === 'under_test' ? 'Board under test' : r === 'reference' ? 'Reference board' : r === 'other' ? 'Unknown firmware' : 'Board ' + '?'; }
+
+  function drawBoard(b) {
+    var el = $('bd' + b.slot), r = role(b); el.textContent = '';
+    el.style.setProperty('--c', r === 'under_test' ? 'var(--b)' : r === 'reference' ? 'var(--a)' : 'var(--line)');
+    var top = document.createElement('div'); top.className = 'top';
+    var dot = document.createElement('span'); dot.className = 'dot' + (b.kind ? ' ' + b.kind : '');
+    var nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = (r ? roleName(r) : 'Board ' + (b.slot + 1)) + (b.dev ? '  ·  ' + (b.dev.name || 'board') : '');
+    var st = document.createElement('span'); st.className = 'st'; st.textContent = b.state;
+    var g = document.createElement('span'); g.className = 'grow';
+    var c = document.createElement('button'); c.textContent = b.dev ? 'Change' : 'Connect'; c.className = b.dev ? '' : 'primary'; c.addEventListener('click', function () { pick(b); });
+    var d = document.createElement('button'); d.textContent = 'Disconnect'; d.disabled = !b.dev; d.addEventListener('click', function () { drop(b); });
+    top.appendChild(dot); top.appendChild(nm); top.appendChild(st); top.appendChild(g); top.appendChild(c); top.appendChild(d); el.appendChild(top);
+    var inf = document.createElement('div'); inf.className = 'inf'; var p = b.params, t = [];
+    if (b.fw) t.push('firmware ' + b.fw);
+    if (r === 'under_test') { if (isFinite(p.damage_threshold)) t.push('damage threshold ' + p.damage_threshold); if (isFinite(p.proposal_scale)) t.push('proposal scale ' + p.proposal_scale); }
+    if (r === 'reference') { if (isFinite(p.event_threshold)) t.push('event threshold ' + p.event_threshold); if (isFinite(p.dir_car)) t.push('car ' + (p.dir_car >= 0.5 ? 'Kia' : 'BMW')); if (isFinite(p.dir_mode)) t.push(p.dir_mode >= 0.5 ? '12 panels' : '4 zones'); }
+    if (b.connected) t.push('candidates ' + b.nCand + '  ·  events ' + b.nEvt + (b.offs.length ? '' : '  ·  clock not aligned yet'));
+    if (r === 'other') t.push('this firmware is neither 6.6-dir3-f nor dmg640r2-f: its lines are logged but not compared');
+    inf.textContent = t.join('  ·  '); el.appendChild(inf);
+    $('mark').disabled = !(boards[0].connected || boards[1].connected);
+  }
+  function setState(b, kind, text) { b.kind = kind; b.state = text; drawBoard(b); }
+
+  function send(b, cmd) {
+    var g = b.gen, data = enc.encode(cmd + '\n');
+    for (var i = 0; i < data.length; i += 20) (function (part) {
+      b.wq = b.wq.then(function () { if (g !== b.gen || !b.rx) throw new Error('not connected'); return b.rx.writeValueWithResponse ? b.rx.writeValueWithResponse(part) : b.rx.writeValue(part); });
+    })(data.slice(i, i + 20));
+    b.wq = b.wq.catch(function () { /* next command starts clean */ });
+  }
+  function setup(b) {   // every candidate with its features; panels on the reference board
+    send(b, 'CAND:1'); send(b, 'FEAT:2'); if (role(b) === 'reference') send(b, 'P:dir_mode=1'); send(b, 'P?'); send(b, 'STAT?');
+  }
+
+  // board time -> computer time: lines that carry a latency give (arrival - board time now); the smallest recent value is the offset
+  function offset(b) { var m = Infinity, now = performance.now(); b.offs.forEach(function (o) { if (now - o[0] < 120000 && o[1] < m) m = o[1]; }); return m; }
+  function learn(b, peak, lat, at) { if (!isFinite(peak) || !isFinite(lat)) return; b.offs.push([performance.now(), at - (peak * 1000 + lat)]); if (b.offs.length > 300) b.offs.shift(); }
+
+  var PEAK_AT = { C66: [1, 16], CDM: [1, 13], EVT: [2, 5], MUTED: [2, 5], AMB: [2, 5], FCA: [1], F66: [1], F84: [1], DIR: [1], PNL: [1], LOC: [1], EPI: [1] };
+  function onLine(b, line) {
+    line = line.replace(/[\0\r]/g, '').trim(); if (!line) return;
+    var at = Date.now(), p = line.split(','), k = p[0], had = role(b);
+    if (b.raw.length < RAW_MAX) b.raw.push([at, line]); else b.rawDropped++;
+    if (k === 'BOOT' && p[2]) { b.fw = p[2]; b.offs = []; setup(b); }
+    else if (k === 'P') { line.slice(2).split(';').forEach(function (kv) { var q = /^(\w+)=([-\d.eE+]+)\|/.exec(kv); if (q) b.params[q[1]] = parseFloat(q[2]); }); }
+    else if (/^P:OK,\w+=/.test(line)) { var q = /^P:OK,(\w+)=([-\d.eE+]+)/.exec(line); if (q) b.params[q[1]] = parseFloat(q[2]); }
+    else if (k === 'CAL:END' || k === 'CAL:OK') b.offs = [];   // the board clock starts again
+    else if (k === 'STAT' || k === 'BST') b.lastStat = line;
+    var f = PEAK_AT[k];
+    if (f) {
+      var peak = parseFloat(p[f[0]]), lat = f.length > 1 ? parseFloat(p[f[1]]) : NaN;
+      if (f.length > 1) learn(b, peak, lat, at);
+      var off = offset(b), tpc = isFinite(off) && isFinite(peak) ? peak * 1000 + off : at - 650;
+      b.recent.push({ t: tpc, at: at, k: k, p: p, raw: line });
+      while (b.recent.length && at - b.recent[0].at > KEEP_MS) b.recent.shift();
+      if (k === 'C66' || k === 'CDM') b.nCand++;
+      if (k === 'EVT') { b.nEvt++; autoRecord(b, tpc); }
+    }
+    if (role(b) !== had || k === 'P' || k === 'EVT' || (f && b.nCand % 10 === 0)) drawBoard(b);
+  }
+
+  function connect(b) {
+    if (!b.dev) return;
+    var g = ++b.gen; b.connected = false; b.buf = ''; b.rx = null; b.wq = Promise.resolve(); b.offs = [];
+    setState(b, 'wait', 'Connecting…');
+    b.dev.gatt.connect().then(function (server) {
+      if (g !== b.gen) return null;
+      return server.getPrimaryService(NUS).then(function (svc) {
+        return Promise.all([svc.getCharacteristic(TEXT).catch(function () { return null; }), svc.getCharacteristic(TX).catch(function () { return null; }), svc.getCharacteristic(RX).catch(function () { return null; })]);
+      });
+    }).then(function (ch) {
+      if (!ch || g !== b.gen) return null;
+      if (!ch[0]) { var e = new Error('no text'); e.noText = true; throw e; }
+      b.rx = ch[2];
+      ch[0].addEventListener('characteristicvaluechanged', function (ev) {
+        if (g !== b.gen) return;
+        var v = ev.target.value, parts = (b.buf + dec.decode(new Uint8Array(v.buffer, v.byteOffset, v.byteLength))).split('\n'); b.buf = parts.pop().slice(-2000);
+        parts.forEach(function (l) { onLine(b, l); });
+      });
+      if (ch[1]) ch[1].addEventListener('characteristicvaluechanged', function (ev) {
+        if (g !== b.gen) return;
+        var v = ev.target.value, s = dec.decode(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)).replace(/[\0\r]/g, '');
+        s.split('\n').forEach(function (l) { var p = l.trim().split(','); if (p[0] === 'HELLO' && p[2] && b.fw !== p[2]) { b.fw = p[2]; setup(b); drawBoard(b); } });
+      });
+      return ch[0].startNotifications().then(function () { return ch[1] ? ch[1].startNotifications().catch(function () { /* nothing */ }) : null; }).then(function () { return true; });
+    }).then(function (ok) {
+      if (!ok || g !== b.gen) return;
+      b.connected = true; setState(b, 'ok', 'Connected.'); setup(b);
+    }).catch(function (e) {
+      if (g !== b.gen) return;
+      b.connected = false;
+      if (e && e.noText) { setState(b, 'bad', 'This board has no text channel.'); return; }
+      setState(b, 'bad', 'Board not reachable. Retrying…'); retry(b, g);
+    });
+  }
+  function retry(b, g) { setTimeout(function () { if (g === b.gen && b.wanted && b.dev && !b.connected) connect(b); }, RETRY_MS); }
+  function pick(b) {
+    navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'Vms' }], optionalServices: [NUS] }).then(function (d) {
+      var other = boards[1 - b.slot];
+      if (other.dev === d) { setState(b, 'bad', 'That board is already in the other box.'); return; }
+      if (b.dev && b.dev !== d) { b.wanted = false; b.gen++; try { b.dev.gatt.disconnect(); } catch (e) { /* nothing */ } }
+      if (b.dev !== d) { b.dev = d; b.fw = ''; b.params = {}; d.addEventListener('gattserverdisconnected', function () { if (b.dev !== d) return; b.connected = false; b.rx = null; if (b.wanted) { setState(b, 'wait', 'Connection lost. Reconnecting…'); retry(b, b.gen); } }); }
+      b.wanted = true; connect(b);
+    }).catch(function (e) { if (e && e.name === 'NotFoundError') return; setState(b, 'bad', 'Could not open the Bluetooth dialog: ' + (e && e.message ? e.message : e)); });
+  }
+  function drop(b) { b.wanted = false; b.gen++; try { if (b.dev && b.dev.gatt.connected) b.dev.gatt.disconnect(); } catch (e) { /* nothing */ } b.connected = false; b.dev = null; b.rx = null; b.fw = ''; setState(b, '', 'Not connected.'); }
+
+  // ------------------------------------------------------------------ records
+  function best(lines, k, idx) { var m = NaN; lines.forEach(function (l) { if (l.k === k) { var v = parseFloat(l.p[idx]); if (isFinite(v) && !(v <= m)) m = v; } }); return m; }
+  function count(lines, k) { var n = 0; lines.forEach(function (l) { if (l.k === k) n++; }); return n; }
+  function lastOf(lines, k) { for (var i = lines.length - 1; i >= 0; i--) if (lines[i].k === k) return lines[i]; return null; }
+  function trace(b, t0, pre, post) {
+    if (!b) return null;
+    var lines = b.recent.filter(function (l) { return l.t >= t0 - pre && l.t <= t0 + post; }), r = role(b), s = {};
+    var evs = lines.filter(function (l) { return l.k === 'EVT'; }), ev = evs.length ? evs[evs.length - 1] : null;
+    s.events = evs.map(function (l) { return l.p[1]; }); s.class = ev ? ev.p[1] : ''; s.muted = count(lines, 'MUTED');
+    if (r === 'reference') {
+      s.p_class = ev ? parseFloat(ev.p[3]) : NaN; s.candidates = count(lines, 'C66'); s.max_sniffer = best(lines, 'C66', 3);
+      var d = lastOf(lines, 'DIR'), pn = lastOf(lines, 'PNL');
+      if (d) { s.zone_acc = d.p[6]; s.zone_mic = d.p[11]; s.zone_all = d.p[16]; s.peak_mg = parseFloat(d.p[5]); }
+      if (pn) { var pa = pn.p.slice(30, 42).map(parseFloat), bi = 0; pa.forEach(function (v, i) { if (v > pa[bi]) bi = i; }); if (pa[bi] > 0) { s.panel_all = PANELS[bi]; s.panel_all_p = pa[bi]; } }
+    } else if (r === 'under_test') {
+      s.p_type = ev ? parseFloat(ev.p[3]) : NaN; s.p_damage = ev ? parseFloat(ev.p[4]) : NaN; s.candidates = count(lines, 'CDM');
+      s.max_damage = best(lines, 'CDM', 3); s.max_local = best(lines, 'CDM', 14); s.max_context = best(lines, 'CDM', 15);
+      var lo = lastOf(lines, 'LOC'); if (lo) { s.zone = lo.p[2]; s.zone_p = parseFloat(lo.p[7]); s.zone_provisional = lo.p[11] === '1'; }
+    }
+    return { board: b.dev ? (b.dev.name || '') : '', firmware: b.fw, role: r, params: Object.assign({}, b.params), clock_aligned: b.offs.length > 0, last_stat: b.lastStat, summary: s,
+             lines: lines.map(function (l) { return { dt_ms: Math.round(l.t - t0), raw: l.raw }; }) };
+  }
+  function build(rec) {
+    rec.reference = trace(byRole('reference'), rec.t0, rec.pre, rec.post);
+    rec.under_test = trace(byRole('under_test'), rec.t0, rec.pre, rec.post);
+    rec.closed = true; fillRow(rec); totals(); publish(rec);
+    $('dljson').disabled = $('dlcsv').disabled = false;
+  }
+  function newRecord(t0, marked, pre, post) {
+    var pi = parseInt($('tpan').value, 10), rec = { n: ++seq, session: session, t0: t0, time: new Date(t0).toISOString(), marked: marked, pre: pre, post: post, car: $('car').value,
+      truth: marked ? { class: $('tcls').value, panel: pi >= 0 ? PANELS[pi] : '', zone: pi >= 0 ? PZONE[pi] : '', note: $('note').value.trim() } : null,
+      reference: null, under_test: null, closed: false, sent: '', tr: document.createElement('tr') };
+    records.push(rec); if (!marked) rec.tr.className = 'auto';
+    $('log').insertBefore(rec.tr, $('log').firstChild); $('empty').style.display = 'none'; fillRow(rec);
+    return rec;
+  }
+  function mark() {
+    if ($('mark').disabled) return;
+    $('mark').blur();
+    var rec = newRecord(Date.now(), true, PRE_MS, POST_MS);
+    setTimeout(function () { build(rec); }, CLOSE_MS);
+    $('mark').textContent = 'Marked #' + rec.n; setTimeout(function () { $('mark').textContent = 'Mark strike (Space)'; }, 700);
+  }
+  // an event of either board that no mark covers becomes a record of its own ("not marked")
+  function autoRecord(b, tpc) {
+    if (role(b) !== 'reference' && role(b) !== 'under_test') return;
+    setTimeout(function () {
+      for (var i = records.length - 1; i >= 0 && i >= records.length - 30; i--) { var r = records[i]; if (tpc >= r.t0 - r.pre && tpc <= r.t0 + r.post) return; }
+      build(newRecord(tpc, false, AUTO_PRE, AUTO_POST));
+    }, AUTO_WAIT);
+  }
+
+  function cell(tr, txt, cls) { var d = document.createElement('td'); if (cls) d.className = cls; d.textContent = txt; tr.appendChild(d); return d; }
+  function verdict(td, got, want, expectNothing) {   // tick / cross against the truth
+    if (!want && !expectNothing) return;
+    var ok = expectNothing ? !got : got === want, s = document.createElement('span'); s.className = ok ? 'y' : 'x'; s.textContent = ok ? ' ✓' : ' ✗'; td.appendChild(s);
+  }
+  function fillRow(rec) {
+    var tr = rec.tr, t = rec.truth; tr.textContent = '';
+    cell(tr, rec.n); cell(tr, clock(new Date(rec.t0)));
+    cell(tr, t ? t.class + (t.panel ? '  ·  ' + PNAME[PANELS.indexOf(t.panel)] : '') + (t.note ? '  ·  ' + t.note : '') : 'not marked', t ? '' : 'q');
+    if (!rec.closed) { cell(tr, 'collecting…', 'ga q').colSpan = 11; return; }
+    var a = rec.reference && rec.reference.summary, b = rec.under_test && rec.under_test.summary, c;
+    if (a) {
+      c = cell(tr, a.class ? a.class + '  ' + num(a.p_class, 2) : 'no event', 'ga' + (a.class ? '' : ' q')); if (t) verdict(c, a.class, t.class === 'NONE' ? '' : t.class, t.class === 'NONE');
+      c = cell(tr, a.zone_all ? [a.zone_all, a.zone_acc, a.zone_mic].map(function (z) { return ZSHORT[z] || '—'; }).join(' / ') : '—'); if (t && t.zone && a.zone_all) verdict(c, a.zone_all, t.zone);
+      c = cell(tr, a.panel_all ? PNAME[PANELS.indexOf(a.panel_all)] + '  ' + num(a.panel_all_p, 2) : '—'); if (t && t.panel && a.panel_all) verdict(c, a.panel_all, t.panel);
+      cell(tr, a.candidates); cell(tr, num(a.max_sniffer, 2));
+    } else cell(tr, 'board not connected', 'ga q').colSpan = 5;
+    if (b) {
+      var quiet = t && (t.class === 'NONE' || t.class === 'CONTACT');
+      c = cell(tr, b.class ? b.class + '  ' + num(b.p_type, 2) : 'no event', 'gb' + (b.class ? '' : ' q')); if (t) verdict(c, b.class, quiet ? '' : t.class, quiet);
+      c = cell(tr, b.zone ? (ZSHORT[b.zone] || b.zone) + '  ' + num(b.zone_p, 2) + (b.zone_provisional ? ' (to confirm)' : '') : '—'); if (t && t.zone && b.zone) verdict(c, b.zone, t.zone);
+      cell(tr, b.candidates);
+      var thr = rec.under_test.params.damage_threshold; cell(tr, num(b.max_damage, 3) + (isFinite(thr) ? '  (thr ' + thr + ')' : ''));
+      cell(tr, num(b.max_local, 2) + ' / ' + num(b.max_context, 2));
+    } else cell(tr, 'board not connected', 'gb q').colSpan = 5;
+    cell(tr, rec.sent || '—', 'q');
+  }
+  function totals() {
+    var m = records.filter(function (r) { return r.marked && r.closed; }), dmg = m.filter(function (r) { return r.truth.class === 'IMPACT' || r.truth.class === 'SCRATCH'; });
+    function hit(key, f) { var n = 0, d = 0; dmg.forEach(function (r) { var s = r[key] && r[key].summary; if (!s) return; d++; if (f(s, r.truth)) n++; }); return [n, d]; }
+    function zone(key, zk) { var n = 0, d = 0; m.forEach(function (r) { var s = r[key] && r[key].summary; if (!s || !r.truth.zone || !s[zk]) return; d++; if (s[zk] === r.truth.zone) n++; }); return [n, d]; }
+    var a = hit('reference', function (s, t) { return s.class === t.class; }), b = hit('under_test', function (s, t) { return s.class === t.class; });
+    var za = zone('reference', 'zone_all'), zb = zone('under_test', 'zone'), un = records.filter(function (r) { return !r.marked; }).length;
+    var T = [['Strikes marked', m.length, dmg.length + ' impact / scratch'], ['Reference: right class', a[0] + ' / ' + a[1], 'zone right ' + za[0] + ' / ' + za[1]],
+             ['Under test: right class', b[0] + ' / ' + b[1], 'zone right ' + zb[0] + ' / ' + zb[1]], ['Events not marked', un, 'check: false alarm or forgotten mark'],
+             ['Sent to MQTT', mq.sent, mq.failed ? mq.failed + ' not sent' : 'session ' + session]];
+    var box = $('tot'); box.textContent = '';
+    T.forEach(function (x) { var d = document.createElement('div'); d.className = 'tile'; ['n', 'v', 's'].forEach(function (k, i) { var e = document.createElement('div'); e.className = k; e.textContent = x[i]; d.appendChild(e); }); box.appendChild(d); });
+  }
+  function plain(rec) { var o = {}; Object.keys(rec).forEach(function (k) { if (k !== 'tr' && k !== 'closed' && k !== 'sent') o[k] = rec[k]; }); return o; }
+
+  // ------------------------------------------------------------------ MQTT
+  function mqShow() { $('mqst').textContent = !mq.on ? 'MQTT: off' : mq.ok ? 'MQTT: connected  ·  ' + session : 'MQTT: not connected'; $('mqst').style.color = mq.on && !mq.ok ? 'var(--bad)' : mq.ok ? 'var(--ok)' : 'var(--dim)'; }
+  function mqStore() { try { localStorage.setItem(STORE, JSON.stringify({ url: mq.url, user: mq.user, pass: mq.pass, on: mq.on, session: session, day: stamp(started).slice(0, 8) })); } catch (e) { /* nothing */ } }
+  function mqStart() {
+    if (mq.client) { try { mq.client.end(true); } catch (e) { /* nothing */ } mq.client = null; } mq.ok = false; mqShow();
+    if (!mq.on) return;
+    function go() {
+      if (!window.mqtt) { $('mqst').textContent = 'MQTT: library not loaded'; return; }
+      var c = window.mqtt.connect(mq.url, { username: mq.user, password: mq.pass, clientId: 'twin-' + Math.random().toString(16).slice(2, 10), reconnectPeriod: 4000, connectTimeout: 8000 });
+      mq.client = c;
+      c.on('connect', function () { mq.ok = true; mqShow(); records.forEach(function (r) { if (r.closed && r.sent !== 'yes') publish(r); }); });
+      c.on('close', function () { mq.ok = false; mqShow(); }); c.on('error', function () { mq.ok = false; mqShow(); });
+    }
+    if (window.mqtt) go(); else { var sc = document.createElement('script'); sc.src = 'mqtt.min.js'; sc.onload = go; sc.onerror = function () { $('mqst').textContent = 'MQTT: library not found'; }; document.head.appendChild(sc); }
+  }
+  function publish(rec) {
+    if (!mq.on) { rec.sent = ''; return; }
+    if (!mq.ok || !mq.client) { rec.sent = 'waiting'; fillRow(rec); return; }
+    mq.client.publish('vms/compare/' + session + '/strike', JSON.stringify(plain(rec)), { qos: 1 }, function (err) {
+      if (err) { rec.sent = 'failed'; mq.failed++; } else { if (rec.sent !== 'yes') mq.sent++; rec.sent = 'yes'; }
+      fillRow(rec); totals();
+    });
+  }
+  $('mqbtn').addEventListener('click', function () { $('mqurl').value = mq.url; $('mquser').value = mq.user; $('mqpass').value = mq.pass; $('mqses').value = session; $('mqdlg').showModal(); });
+  $('mqclose').addEventListener('click', function () { $('mqdlg').close(); });
+  $('mqoff').addEventListener('click', function () { mq.on = false; mqStore(); mqStart(); $('mqdlg').close(); });
+  $('mqsave').addEventListener('click', function () {
+    mq.url = $('mqurl').value.trim(); mq.user = $('mquser').value.trim(); mq.pass = $('mqpass').value; mq.on = true;
+    var s = $('mqses').value.trim().replace(/[^\w.-]/g, '_'); if (s) session = s;
+    mqStore(); mqStart(); totals(); $('mqdlg').close();
+  });
+
+  // ------------------------------------------------------------------ files
+  function save(name, text, type) {
+    var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: type })); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+  }
+  $('dljson').addEventListener('click', function () {
+    var out = { what: 'VMS twin log: two boards on the same car, one record per strike', session: session, started: started.toISOString(), saved: new Date().toISOString(),
+      window_ms: { marked: [-PRE_MS, POST_MS], not_marked: [-AUTO_PRE, AUTO_POST] }, formats: FORMATS,
+      records: records.filter(function (r) { return r.closed; }).map(plain),
+      full_logs: boards.filter(function (b) { return b.raw.length; }).map(function (b) { return { board: b.dev ? (b.dev.name || '') : '', firmware: b.fw, role: role(b), params: b.params, lines_dropped: b.rawDropped,
+        lines: b.raw.map(function (l) { return [new Date(l[0]).toISOString(), l[1]]; }) }; }) };
+    save('vms_' + session + '.json', JSON.stringify(out), 'application/json');
+  });
+  $('dlcsv').addEventListener('click', function () {
+    var rows = ['n,time,marked,car,truth_class,truth_panel,truth_zone,note,ref_class,ref_p_class,ref_zone_all,ref_zone_acc,ref_zone_mic,ref_panel_all,ref_candidates,ref_max_sniffer,ref_peak_mg,' +
+                'test_class,test_p_type,test_p_damage,test_zone,test_zone_provisional,test_candidates,test_max_damage,test_max_local,test_max_context,test_damage_threshold,test_proposal_scale'];
+    function v(x) { return x === undefined || x === null || (typeof x === 'number' && !isFinite(x)) ? '' : String(x).replace(/[,\r\n]/g, ' '); }
+    records.forEach(function (r) {
+      if (!r.closed) return;
+      var t = r.truth || {}, a = (r.reference && r.reference.summary) || {}, b = (r.under_test && r.under_test.summary) || {}, bp = (r.under_test && r.under_test.params) || {};
+      rows.push([r.n, r.time, r.marked ? 1 : 0, r.car, t.class, t.panel, t.zone, t.note, a.class, a.p_class, a.zone_all, a.zone_acc, a.zone_mic, a.panel_all, a.candidates, a.max_sniffer, a.peak_mg,
+                 b.class, b.p_type, b.p_damage, b.zone, b.zone === undefined ? '' : (b.zone_provisional ? 1 : 0), b.candidates, b.max_damage, b.max_local, b.max_context, bp.damage_threshold, bp.proposal_scale].map(v).join(','));
+    });
+    save('vms_' + session + '_summary.csv', rows.join('\r\n') + '\r\n', 'text/csv');
+  });
+
+  // ------------------------------------------------------------------ start
+  var sel = $('tpan'), o0 = document.createElement('option'); o0.value = '-1'; o0.textContent = '— not on a panel —'; sel.appendChild(o0);
+  PNAME.forEach(function (n, i) { var o = document.createElement('option'); o.value = i; o.textContent = n; sel.appendChild(o); }); sel.value = '5';
+  $('mark').addEventListener('click', mark);
+  document.addEventListener('keydown', function (e) {
+    if (e.code !== 'Space' || e.repeat || $('mqdlg').open) return;
+    var tag = (e.target.tagName || '').toLowerCase(); if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
+    if (tag === 'button') e.target.blur();   // otherwise the key would also press the focused button
+    e.preventDefault(); mark();
+  });
+  window.addEventListener('beforeunload', function (e) { if (records.length) { e.preventDefault(); e.returnValue = ''; } });
+  boards.forEach(drawBoard); totals(); mqShow(); if (mq.on) mqStart();
+  if (!navigator.bluetooth) { $('nobt').style.display = 'block'; }
+  window.__twin = { boards: boards, records: records, mq: mq };   // for the automatic test of the page
+})();
+</script>
+</body>
+</html>
