@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>VMS – Gantt del piano d'azione</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --surface-1: #ffffff; --surface-2: #f6f6f6; --line: #e2e2e2; --text-primary: #191919; --text-secondary: #666666;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
+  --critical: #dc3c3d; --warning: #fbb315; --good: #0aac23; --heat: 37,125,224;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --surface-1: #191919; --surface-2: #232323; --line: #3a3a3a; --text-primary: #efefef; --text-secondary: #9c9c9c;
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+    --heat: 51,140,237;
+  }
+}
+:root[data-theme="dark"] .viz-root {
+  color-scheme: dark;
+  --surface-1: #191919; --surface-2: #232323; --line: #3a3a3a; --text-primary: #efefef; --text-secondary: #9c9c9c;
+  --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+  --heat: 51,140,237;
+}
+html, body { margin: 0; }
+body.viz-root { background: var(--surface-1); color: var(--text-primary); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 1420px; margin: 0 auto; padding: 22px 20px 60px; }
+h1 { font-size: 24px; margin: 0 0 4px; }
+h2 { font-size: 17px; margin: 34px 0 8px; }
+p { margin: 6px 0; max-width: 1050px; }
+.sub { color: var(--text-secondary); }
+.box { border: 1px solid var(--line); background: var(--surface-2); border-radius: 8px; padding: 10px 14px; margin: 14px 0; max-width: 1050px; }
+.bar { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; margin: 16px 0 8px; }
+.bar label { color: var(--text-secondary); }
+select { font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface-1); color: var(--text-primary); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 6px 0 10px; font-size: 13px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; }
+svg { display: block; min-width: 1180px; width: 100%; height: auto; }
+svg text { font: 12px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; fill: var(--text-primary); }
+svg .sec { fill: var(--text-secondary); }
+svg .b { font-weight: 700; }
+svg .row { cursor: default; }
+svg .dim { opacity: .22; }
+#tip { position: fixed; z-index: 5; pointer-events: none; display: none; max-width: 430px; background: var(--surface-1); color: var(--text-primary);
+  border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; box-shadow: 0 6px 24px rgba(0,0,0,.22); font-size: 13px; }
+#tip b { font-weight: 700; }
+#tip .k { color: var(--text-secondary); }
+table { border-collapse: collapse; font-size: 13px; }
+th, td { border-bottom: 1px solid var(--line); padding: 5px 9px; text-align: left; vertical-align: top; }
+th { color: var(--text-secondary); font-weight: 600; white-space: nowrap; }
+td.n, th.n { text-align: right; white-space: nowrap; }
+.heat td, .heat th { padding: 2px 0; text-align: center; min-width: 20px; font-size: 11px; border: 1px solid var(--surface-1); }
+.heat th.p, .heat td.p { text-align: left; padding: 2px 10px 2px 0; font-size: 13px; white-space: nowrap; }
+.heat th { font-weight: 400; }
+.tag { display: inline-block; border: 1px solid var(--line); border-radius: 10px; padding: 0 7px; font-size: 12px; color: var(--text-secondary); }
+details { margin-top: 12px; }
+summary { cursor: pointer; font-weight: 600; }
+.scroll { overflow-x: auto; }
+</style>
+</head>
+<body class="viz-root">
+<main>
+<h1>VMS – Gantt del piano d'azione</h1>
+<p class="sub">Proposta di calendario al 20 dicembre 2026 · 61 azioni, otto filoni, 11 responsabili · da dicembre 2026 a novembre 2027</p>
+<div class="box">
+  <b>Che cosa è certo e che cosa è stimato.</b> Azioni, responsabili, dipendenze, stato e le sei scadenze vengono dall'Excel «Piano d'azione, responsabili e interdipendenze»;
+  le quattro tappe esterne dal «Piano di sviluppo e validazione MASTER V7». <b>Le durate e le date «non prima di» sono stime</b>: i documenti non le danno
+  (il Master dice che «non fissa date» e che il calendario è «da definire», azione B4). Si correggono nel file Excel che accompagna questa pagina, dove le date si ricalcolano.
+</div>
+
+<div class="bar">
+  <label for="who">Responsabile</label>
+  <select id="who"></select>
+  <label><input type="checkbox" id="con"> anche dove contribuisce</label>
+  <span class="sub" id="cnt"></span>
+</div>
+<div class="legend" id="legend"></div>
+<div class="wrap"><svg id="g" role="img" aria-label="Gantt delle 61 azioni del piano VMS, raggruppate per filone"></svg></div>
+<p class="sub">Barra = dall'inizio alla fine calcolati. Rombo = scadenza scritta nei documenti, con il margine in giorni lavorativi. Linee tratteggiate = tappe esterne.
+Passando su una riga restano in evidenza le azioni da cui dipende e quelle che sblocca.</p>
+
+<h2>Scadenze dei documenti e margine con queste stime</h2>
+<div class="scroll"><table id="scad"></table></div>
+
+<h2>Carico per responsabile</h2>
+<p class="sub">Numero di azioni aperte nella stessa settimana per chi ne è responsabile (i contributi non sono contati). Il calcolo delle date non limita il carico: qui si vede dove si accumula.</p>
+<div class="scroll"><table class="heat" id="heat"></table></div>
+
+<details>
+  <summary>Tabella di tutte le azioni</summary>
+  <div class="scroll"><table id="all"></table></div>
+</details>
+</main>
+<div id="tip"></div>
+<script>
+const DATI = {"inizio": "2026-12-21", "settimane": 51, "festivi": ["2026-12-25", "2027-01-01", "2027-01-06", "2027-03-29", "2027-06-02", "2027-11-01", "2027-12-08"], "filoni": ["Test e richieste", "Algoritmi BMW", "Quattro vetture", "Validazione e cloud", "Consumi", "Alpha sample", "Business", "Fusion Graph"], "persone": ["Marco", "Lorenzo", "Gianmarco", "Pierpaolo", "Sergio", "Matthew", "Davide", "Hyun", "Leonardo", "Marzio", "Michele"], "tappe": [{"nome": "CES (Las Vegas): piano consumi per Ferrari", "da": "2027-01-06", "a": "2027-01-09", "fonte": "Master V7, «Dettagli sulla ottimizzazione power»: CES 6–9 gennaio"}, {"nome": "Incontro BMW e consegna della 535d Touring", "da": "2027-02-10", "a": "2027-02-12", "fonte": "Master V7, Appendice 2: 10, 11 o 12 febbraio; auto a disposizione dal 10"}, {"nome": "BMW: chiusura della specifica di prossima generazione", "da": "2027-05-31", "a": "2027-05-31", "fonte": "Master V7, Appendice 2: «entro maggio 2027»"}, {"nome": "BMW: RFQ e nomina del Tier-1", "da": "2027-11-30", "a": "2027-11-30", "fonte": "Master V7, Appendice 2: «entro novembre 2027» (produzione 2031, fuori dal grafico)"}], "azioni": [{"id": "T1", "breve": "Risposta BMW: matrici «Modello PoC» in prove eseguibili", "azione": "Completare la risposta BMW: tradurre le matrici del «Modello PoC» in prove eseguibili sulla nostra auto, con metodo, misure, copertura e limiti", "resp": "Gianmarco", "contrib": "Lorenzo", "stato": "Da fare", "filone": "Test e richieste", "pred": [], "succ": ["T3", "T5"], "dur": 15, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2026-12-21", "fine": "2027-01-13", "margine": null, "riga": 11}, {"id": "T2", "breve": "Punti aperti della risposta Ferrari", "azione": "Chiudere i punti aperti della risposta Ferrari: pesi del test 2, puntali dei test 21, 23 e 24, test 18 da confermare con Ferrari", "resp": "Gianmarco", "contrib": "Lorenzo", "stato": "In corso", "filone": "Test e richieste", "pred": [], "succ": ["T3", "T5"], "dur": 10, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2026-12-21", "fine": "2027-01-05", "margine": null, "riga": 12}, {"id": "T3", "breve": "Matrice di copertura comune", "azione": "Costruire la matrice di copertura comune: una riga per evento o disturber, con richieste coperte, attrezzatura, posizione, ripetizioni, dati e risultato atteso", "resp": "Gianmarco", "contrib": "Lorenzo", "stato": "Da fare", "filone": "Test e richieste", "pred": ["T1", "T2", "F1"], "succ": ["T4"], "dur": 10, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2027-01-14", "fine": "2027-01-27", "margine": null, "riga": 13}, {"id": "T4", "breve": "Procedura di test Unitrontech consolidata", "azione": "Consolidare la procedura di test Unitrontech: metodo comune, catalogo di eventi e disturber, tre profili di prova, formato dei risultati", "resp": "Lorenzo", "contrib": "Gianmarco, Marco", "stato": "Da fare", "filone": "Test e richieste", "pred": ["T3"], "succ": ["T6", "A5", "V2"], "dur": 10, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2027-01-28", "fine": "2027-02-10", "margine": null, "riga": 14}, {"id": "T5", "breve": "Criteri di accettazione con BMW, Ferrari e Fusion Graph", "azione": "Concordare con BMW, Ferrari e Fusion Graph i criteri di accettazione mancanti", "resp": "Lorenzo", "contrib": "Sergio", "stato": "Da fare", "filone": "Test e richieste", "pred": ["T1", "T2", "F1"], "succ": [], "dur": 20, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2027-01-14", "fine": "2027-02-10", "margine": null, "riga": 15}, {"id": "T6", "breve": "Profilo completo su BMW, poi Kia e altri profili", "azione": "Eseguire un profilo completo su una vettura (BMW), poi estendere alla Kia e agli altri profili", "resp": "Gianmarco", "contrib": "Marco", "stato": "Da fare", "filone": "Test e richieste", "pred": ["T4"], "succ": [], "dur": 30, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2027-02-11", "fine": "2027-03-24", "margine": null, "riga": 16}, {"id": "T7", "breve": "Studio forza e punte (contatto/impatto, danno/non danno)", "azione": "Studio forza e punte per distinguere contatto da impatto e danno da assenza di danno, con verifica del danno fisico sull'auto", "resp": "Marco", "contrib": "Gianmarco", "stato": "Da fare", "filone": "Test e richieste", "pred": ["T8"], "succ": ["A9"], "dur": 15, "nb": null, "motivo": "", "scad": "2027-02-10", "nota_sc": "", "inizio": "2027-01-14", "fine": "2027-02-03", "margine": 5, "riga": 17}, {"id": "T8", "breve": "Punte per la gabbia", "azione": "Definire e realizzare le punte per la gabbia", "resp": "Marzio", "contrib": "Gianmarco", "stato": "Da fare", "filone": "Test e richieste", "pred": [], "succ": ["T7"], "dur": 15, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2026-12-21", "fine": "2027-01-13", "margine": null, "riga": 18}, {"id": "A1", "breve": "Nomenclatura di algoritmi, modelli e firmware", "azione": "Allineare la nomenclatura di algoritmi, modelli e firmware in tutto il documento, sulla base dell'Appendice 4", "resp": "Marco", "contrib": "Davide, Pierpaolo", "stato": "Da fare", "filone": "Algoritmi BMW", "pred": [], "succ": ["A2", "C1"], "dur": 5, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2026-12-21", "fine": "2026-12-28", "margine": null, "riga": 20}, {"id": "A2", "breve": "Percorso A: 6.6-fastc adattata (4 classi e 2 classi)", "azione": "Percorso A: adattare la 6.6-fastc con soglie, wrapping e logica decisionale, nelle configurazioni a quattro classi e a due classi", "resp": "Marco", "contrib": "Davide, Gianmarco", "stato": "Da fare", "filone": "Algoritmi BMW", "pred": ["A1"], "succ": ["A6", "A8"], "dur": 20, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2026-12-29", "fine": "2027-01-27", "margine": null, "riga": 21}, {"id": "A3", "breve": "Percorso B: modello dedicato BMW (dmg640)", "azione": "Percorso B: modello dedicato BMW (BMW_DAMAGE_FAST, dmg640). Correggere la RC2, che il 19/12 non ha rilevato nessuno dei 30 IMPACT", "resp": "Davide", "contrib": "Marco, Gianmarco", "stato": "In corso", "filone": "Algoritmi BMW", "pred": [], "succ": ["A6", "A8"], "dur": 20, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2026-12-21", "fine": "2027-01-20", "margine": null, "riga": 22}, {"id": "A4", "breve": "Localizzazione del colpo: 4 zone, poi 12 pannelli", "azione": "Localizzazione del colpo: prima 4 zone, poi 12 pannelli (linea sperimentale 6.6-dir)", "resp": "Davide", "contrib": "Marco, Gianmarco", "stato": "In corso", "filone": "Algoritmi BMW", "pred": [], "succ": ["A6"], "dur": 30, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2026-12-21", "fine": "2027-02-03", "margine": null, "riga": 23}, {"id": "A5", "breve": "Set di test indipendente dall'addestramento", "azione": "Costruire il set di test indipendente dall'addestramento, tenendo le ripetizioni dello stesso evento nello stesso gruppo", "resp": "Gianmarco", "contrib": "Marco, Davide", "stato": "Da fare", "filone": "Algoritmi BMW", "pred": ["T4"], "succ": ["A6"], "dur": 15, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2027-02-11", "fine": "2027-03-03", "margine": null, "riga": 24}, {"id": "A6", "breve": "Confronto delle tre configurazioni", "azione": "Confrontare le tre configurazioni su rilevamento, falsi allarmi, localizzazione, latenza, memoria e consumo", "resp": "Hyun", "contrib": "Davide, Marco, Pierpaolo, Gianmarco", "stato": "Da fare", "filone": "Algoritmi BMW", "pred": ["A2", "A3", "A4", "A5"], "succ": ["A7"], "dur": 15, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2027-03-04", "fine": "2027-03-24", "margine": null, "riga": 25}, {"id": "A7", "breve": "Scelta dell'architettura per BMW", "azione": "Scegliere l'architettura per BMW in base ai risultati del confronto", "resp": "Sergio", "contrib": "Hyun, Davide, Lorenzo, Marco, Gianmarco", "stato": "Da fare", "filone": "Algoritmi BMW", "pred": ["A6"], "succ": ["A10", "L5", "B4"], "dur": 5, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2027-03-25", "fine": "2027-04-01", "margine": null, "riga": 26}, {"id": "A8", "breve": "Demo BMW allineata e demo flessibile", "azione": "Preparare la demo allineata alle definizioni BMW e la demo flessibile, in cui BMW imposta eventi e disturbi", "resp": "Marco", "contrib": "Davide, Hyun, Leonardo, Gianmarco", "stato": "Da fare", "filone": "Algoritmi BMW", "pred": ["A2", "A3"], "succ": ["A9"], "dur": 8, "nb": null, "motivo": "", "scad": "2027-02-10", "nota_sc": "«Febbraio 2027»: usato il 10/02, giorno dell'incontro a cui le demo servono", "inizio": "2027-01-28", "fine": "2027-02-08", "margine": 2, "riga": 27}, {"id": "A9", "breve": "Incontro con BMW e consegna della 535d Touring", "azione": "Incontro in presenza con BMW e consegna della BMW 535d Touring per le prove", "resp": "Lorenzo", "contrib": "Sergio, Gianmarco", "stato": "Da fare", "filone": "Algoritmi BMW", "pred": ["A8", "T7"], "succ": ["A10"], "dur": 1, "nb": "2027-02-10", "motivo": "data dell'incontro indicata nei documenti (10-12 febbraio)", "scad": "2027-02-10", "nota_sc": "", "inizio": "2027-02-10", "fine": "2027-02-10", "margine": 0, "riga": 28}, {"id": "A10", "breve": "Contributo alla specifica BMW di prossima generazione", "azione": "Contribuire alla specifica BMW di prossima generazione, che chiude a maggio 2027", "resp": "Lorenzo", "contrib": "Davide, Marco, Pierpaolo, Gianmarco", "stato": "Da fare", "filone": "Algoritmi BMW", "pred": ["A7", "A9"], "succ": [], "dur": 40, "nb": null, "motivo": "", "scad": "2027-05-31", "nota_sc": "«Maggio 2027»: usata la fine del mese", "inizio": "2027-04-02", "fine": "2027-05-27", "margine": 2, "riga": 29}, {"id": "V1", "breve": "Installazione dei 4 moduli (Huracán, 812, SF90, Purosangue)", "azione": "Installare i quattro moduli su Huracán, 812, SF90 e Purosangue e documentare posizione, orientamento, fissaggio e accoppiamento dei sensori", "resp": "Gianmarco", "contrib": "Davide, Marco, Pierpaolo, Leonardo, Lorenzo", "stato": "Da fare", "filone": "Quattro vetture", "pred": [], "succ": ["V2", "C2", "L3"], "dur": 10, "nb": "2027-02-15", "motivo": "dopo l'incontro BMW; il documento dice «successivamente» e le vetture vanno rese disponibili", "scad": null, "nota_sc": "", "inizio": "2027-02-15", "fine": "2027-02-26", "margine": null, "riga": 31}, {"id": "V2", "breve": "Modello di base e insieme comune di disturber per vettura", "azione": "Provare il modello di base senza modifiche e acquisire l'insieme comune disturber su ogni vettura", "resp": "Gianmarco", "contrib": "Marco", "stato": "Da fare", "filone": "Quattro vetture", "pred": ["V1", "T4"], "succ": ["V3"], "dur": 20, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2027-03-01", "fine": "2027-03-26", "margine": null, "riga": 32}, {"id": "V3", "breve": "Adattamento per gradi (installazione, soglie, wrapping)", "azione": "Adattare il sistema per gradi: installazione, calibrazione, soglie e wrapping; riaddestramento solo dove serve e solo sui disturbers", "resp": "Marco", "contrib": "Davide, Gianmarco", "stato": "Da fare", "filone": "Quattro vetture", "pred": ["V2"], "succ": ["V4"], "dur": 20, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2027-03-30", "fine": "2027-04-26", "margine": null, "riga": 33}, {"id": "V4", "breve": "Verifica su acquisizioni nuove", "azione": "Verificare l'adattamento su acquisizioni nuove, separate da quelle usate per la calibrazione", "resp": "Gianmarco", "contrib": "Marco", "stato": "Da fare", "filone": "Quattro vetture", "pred": ["V3"], "succ": ["V6", "C4"], "dur": 10, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2027-04-27", "fine": "2027-05-10", "margine": null, "riga": 34}, {"id": "V5", "breve": "Prove di scratch su Ferrari incidentate", "azione": "Eseguire le prove di scratch su Ferrari incidentate usando la relationship con Zanasi ed altri dealers", "resp": "Lorenzo", "contrib": "Gianmarco", "stato": "Da fare", "filone": "Quattro vetture", "pred": [], "succ": [], "dur": 15, "nb": "2027-03-01", "motivo": "azione senza legami: collocata dopo le prime installazioni, da concordare con i dealer", "scad": null, "nota_sc": "", "inizio": "2027-03-01", "fine": "2027-03-19", "margine": null, "riga": 35}, {"id": "V6", "breve": "Metodo di trasferimento; una versione o più versioni", "azione": "Documentare il metodo di trasferimento: dati, regolazioni e lavoro necessari per ogni nuova vettura. Decidere se una versione copre le 4 auto oppure se occorrono piu versioni", "resp": "Sergio", "contrib": "Hyun, Gianmarco", "stato": "Da fare", "filone": "Quattro vetture", "pred": ["V4"], "succ": [], "dur": 10, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2027-05-11", "fine": "2027-05-24", "margine": null, "riga": 36}, {"id": "C1", "breve": "Database cloud (inferenze, feature, ground truth)", "azione": "Realizzare il database cloud: inferenze, feature, punteggi, versioni e ground truth in un campo separato, distinti per vettura", "resp": "Marco", "contrib": "Hyun, Pierpaolo, Davide, Sergio", "stato": "Da fare", "filone": "Validazione e cloud", "pred": ["A1"], "succ": ["C4"], "dur": 20, "nb": "2027-02-15", "motivo": "dopo l'incontro BMW, per non sovrapporsi a demo e studio forza (stesso responsabile)", "scad": null, "nota_sc": "", "inizio": "2027-02-15", "fine": "2027-03-12", "margine": null, "riga": 38}, {"id": "C2", "breve": "Connessione 5G per ciascuna vettura", "azione": "Attivare una connessione 5G per ciascuna vettura (saponetta o telefono Android)", "resp": "Marco", "contrib": "Matthew", "stato": "Da fare", "filone": "Validazione e cloud", "pred": ["V1"], "succ": ["C4"], "dur": 5, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2027-03-01", "fine": "2027-03-05", "margine": null, "riga": 39}, {"id": "C3", "breve": "Firmware: finestre di segnale grezzo, eventi senza riscontro", "azione": "Firmware: salvare brevi finestre di segnale grezzo per eventi controllati e casi dubbi e segnalare gli eventi senza riscontro. Occorrono 2 moduli - Inferenza&cloud and Acquisizione", "resp": "Marco", "contrib": "Davide", "stato": "Da fare", "filone": "Validazione e cloud", "pred": [], "succ": ["C4"], "dur": 20, "nb": "2027-03-15", "motivo": "dopo il database cloud (stesso responsabile)", "scad": null, "nota_sc": "", "inizio": "2027-03-15", "fine": "2027-04-12", "margine": null, "riga": 40}, {"id": "C4", "breve": "Sessioni di sosta (DITL) con ground truth", "azione": "Condurre le sessioni di sosta (DITL) con eventi controllati, disturber e annotazione del ground truth", "resp": "Marco", "contrib": "Hyun, Pierpaolo, Davide, Gianmarco, Leonardo", "stato": "Da fare", "filone": "Validazione e cloud", "pred": ["C1", "C2", "C3", "V4"], "succ": ["C5"], "dur": 30, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2027-05-11", "fine": "2027-06-22", "margine": null, "riga": 41}, {"id": "C5", "breve": "Analisi per vettura e ricalibrazione", "azione": "Analizzare per vettura eventi corretti, classi sbagliate, eventi mancati e falsi allarmi per ora d'uso; ricalibrare soglie e wrapping", "resp": "Hyun", "contrib": "Marco, Pierpaolo, Davide, Gianmarco, Leonardo", "stato": "Da fare", "filone": "Validazione e cloud", "pred": ["C4"], "succ": ["L8"], "dur": 15, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2027-06-23", "fine": "2027-07-13", "margine": null, "riga": 42}, {"id": "P1", "breve": "Misura dei sensori PDM e del Bluetooth in ascolto", "azione": "Misurare i soli sensori PDM e il costo del Bluetooth in ascolto", "resp": "Pierpaolo", "contrib": "Marco", "stato": "Da fare", "filone": "Consumi", "pred": [], "succ": ["P6", "P8"], "dur": 5, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2026-12-21", "fine": "2026-12-28", "margine": null, "riga": 44}, {"id": "P2", "breve": "Sentinella con il solo accelerometro (ripiego per il CES)", "azione": "Mettere sulla scheda la sentinella con il solo accelerometro, come soluzione di ripiego misurata per il CES", "resp": "Pierpaolo", "contrib": "Marco", "stato": "Da fare", "filone": "Consumi", "pred": [], "succ": ["P11"], "dur": 6, "nb": null, "motivo": "", "scad": "2027-01-06", "nota_sc": "", "inizio": "2026-12-21", "fine": "2026-12-29", "margine": 4, "riga": 45}, {"id": "P3", "breve": "Wake-up dell'AIS2DW12 e clock dell'IM69D129F", "azione": "Verificare l'interrupt di wake-up dell'AIS2DW12 e il clock a basso consumo dell'IM69D129F", "resp": "Pierpaolo", "contrib": "Marco", "stato": "Da fare", "filone": "Consumi", "pred": [], "succ": ["P6"], "dur": 5, "nb": "2027-01-07", "motivo": "dopo il CES (stesso responsabile di P1, P2 e P11)", "scad": null, "nota_sc": "", "inizio": "2027-01-07", "fine": "2027-01-13", "margine": null, "riga": 46}, {"id": "P4", "breve": "Risposte di Alif (Q1–Q9, ticket ACS-3165)", "azione": "Ottenere da Alif le risposte alle domande Q1–Q9 e al ticket ACS-3165, aperto dal 7 dicembre", "resp": "Lorenzo", "contrib": "Pierpaolo", "stato": "In corso", "filone": "Consumi", "pred": [], "succ": ["P6", "P7"], "dur": 25, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2026-12-21", "fine": "2027-01-27", "margine": null, "riga": 47}, {"id": "P5", "breve": "Requisito di consumo (1 o 1,5 mA, finestra della media)", "azione": "Fissare il requisito di consumo: obiettivo (1 mA o 1,5 mA) e finestra su cui si calcola la media", "resp": "Sergio", "contrib": "Pierpaolo, Lorenzo, Marco", "stato": "Da fare", "filone": "Consumi", "pred": [], "succ": ["P6", "P11"], "dur": 5, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2026-12-21", "fine": "2026-12-28", "margine": null, "riga": 48}, {"id": "P6", "breve": "Confronto delle tre architetture", "azione": "Confrontare le tre architetture: B1 ottimizzato, chip a basso consumo prima del B1, sensori intelligenti", "resp": "Pierpaolo", "contrib": "Matthew, Sergio, Marco, Lorenzo", "stato": "Da fare", "filone": "Consumi", "pred": ["P1", "P3", "P4", "P5"], "succ": ["P9", "P10"], "dur": 15, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2027-01-28", "fine": "2027-02-17", "margine": null, "riga": 49}, {"id": "P7", "breve": "Alternative hardware (microfono wake-on-sound, micro di supporto)", "azione": "Valutare le alternative hardware: microfono con rilevamento acustico integrato, microcontrollore di supporto", "resp": "Matthew", "contrib": "Pierpaolo, Sergio, Marco, Lorenzo", "stato": "Da fare", "filone": "Consumi", "pred": ["P4"], "succ": [], "dur": 15, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2027-01-28", "fine": "2027-02-17", "margine": null, "riga": 50}, {"id": "P8", "breve": "Ascolto a intermittenza: riaddestramento e perdita", "azione": "Ascolto a intermittenza: riaddestrare il modello per il ciclo acceso/spento e misurare la perdita di prestazioni", "resp": "Davide", "contrib": "Pierpaolo, Hyun, Marco", "stato": "Da fare", "filone": "Consumi", "pred": ["P1"], "succ": [], "dur": 20, "nb": "2027-02-01", "motivo": "dopo la correzione del modello dedicato BMW (stesso responsabile di A3)", "scad": null, "nota_sc": "", "inizio": "2027-02-01", "fine": "2027-02-26", "margine": null, "riga": 51}, {"id": "P9", "breve": "Bilancio energetico completo per evento", "azione": "Stendere il bilancio energetico completo per evento: ascolto, risveglio, inferenza, GNSS, modem, con picchi e durate", "resp": "Pierpaolo", "contrib": "Matthew, Marco, Sergio", "stato": "Da fare", "filone": "Consumi", "pred": ["P6"], "succ": ["P10", "L2"], "dur": 15, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2027-02-18", "fine": "2027-03-10", "margine": null, "riga": 52}, {"id": "P10", "breve": "Scelta del processore (B1, E3, PSoC E81 o altro)", "azione": "Scegliere il processore: B1, Alif E3 o Infineon PSoC E81 o altro", "resp": "Sergio", "contrib": "Matthew, Pierpaolo, Marco", "stato": "Da fare", "filone": "Consumi", "pred": ["P6", "P9"], "succ": ["L1", "B4"], "dur": 5, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2027-03-11", "fine": "2027-03-17", "margine": null, "riga": 53}, {"id": "P11", "breve": "Piano di riduzione dei consumi per Ferrari (CES)", "azione": "Preparare il piano di riduzione dei consumi che Lorenzo presenta a Ferrari al CES o subito dopo", "resp": "Pierpaolo", "contrib": "Sergio, Lorenzo", "stato": "Da fare", "filone": "Consumi", "pred": ["P2", "P5"], "succ": [], "dur": 3, "nb": null, "motivo": "", "scad": "2027-01-06", "nota_sc": "", "inizio": "2026-12-30", "fine": "2027-01-04", "margine": 1, "riga": 54}, {"id": "L1", "breve": "Scheda dell'alpha sample", "azione": "Progettare la scheda dell'alpha sample: sensori, elaborazione, gestione della batteria, GNSS e modem", "resp": "Matthew", "contrib": "Marco, Pierpaolo, Leonardo", "stato": "Da fare", "filone": "Alpha sample", "pred": ["P10"], "succ": ["L3", "L4", "L6", "B1"], "dur": 40, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2027-03-18", "fine": "2027-05-13", "margine": null, "riga": 56}, {"id": "L2", "breve": "Batteria: dimensionamento e scelta", "azione": "Dimensionare e scegliere la batteria: autonomia di almeno 5–6 giorni, temperatura in abitacolo, condizioni di ricarica", "resp": "Matthew", "contrib": "Pierpaolo, Leonardo, Marco", "stato": "Da fare", "filone": "Alpha sample", "pred": ["P9"], "succ": ["L3", "L6", "B1"], "dur": 15, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2027-03-11", "fine": "2027-04-01", "margine": null, "riga": 57}, {"id": "L3", "breve": "Guscio, fissaggio e ricarica", "azione": "Disegnare guscio, fissaggio ripetibile e ricarica accessibile, se possibile senza rimuovere il modulo", "resp": "Leonardo", "contrib": "Matthew, Marco", "stato": "Da fare", "filone": "Alpha sample", "pred": ["L1", "L2", "V1"], "succ": ["L6"], "dur": 30, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2027-05-14", "fine": "2027-06-25", "margine": null, "riga": 58}, {"id": "L4", "breve": "Gestione sul campo (ID, batteria, memoria, aggiornamento)", "azione": "Gestione sul campo: identificativo del dispositivo, stato della batteria, memoria locale senza rete, aggiornamento del firmware", "resp": "Marco", "contrib": "Matthew, Leonardo, Pierpaolo", "stato": "Da fare", "filone": "Alpha sample", "pred": ["L1"], "succ": ["L6"], "dur": 25, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2027-05-14", "fine": "2027-06-18", "margine": null, "riga": 59}, {"id": "L5", "breve": "Esperienza cliente: modalità semplice e avanzata", "azione": "Definire l'esperienza cliente: modalità semplice e avanzata, contenuto degli avvisi, zona di provenienza", "resp": "Leonardo", "contrib": "Marco, Hyun, Lorenzo, Gianmarco", "stato": "Da fare", "filone": "Alpha sample", "pred": ["A7"], "succ": [], "dur": 20, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2027-04-02", "fine": "2027-04-29", "margine": null, "riga": 60}, {"id": "L6", "breve": "Lotto di verifica, poi prima flotta di circa 100 moduli", "azione": "Produrre un piccolo lotto di verifica, poi la prima flotta di circa 100 moduli, estendibile a 200, verso le 500 unità", "resp": "Matthew", "contrib": "Lorenzo", "stato": "Da fare", "filone": "Alpha sample", "pred": ["L1", "L2", "L3", "L4"], "succ": ["L7", "L8"], "dur": 60, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2027-06-28", "fine": "2027-09-17", "margine": null, "riga": 61}, {"id": "L7", "breve": "Rivenditori Ferrari come canale per i clienti alpha", "azione": "Attivare i rivenditori Ferrari come canale per individuare i clienti alpha e seguire installazione e riscontri", "resp": "Lorenzo", "contrib": "Leonardo", "stato": "Da fare", "filone": "Alpha sample", "pred": ["L6"], "succ": ["L8"], "dur": 20, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2027-09-20", "fine": "2027-10-15", "margine": null, "riga": 62}, {"id": "L8", "breve": "Valutazione del prodotto aftermarket", "azione": "Valutare il passaggio a prodotto aftermarket sui risultati della flotta alpha", "resp": "Lorenzo", "contrib": "Sergio, Leonardo, Marco, Gianmarco", "stato": "Da fare", "filone": "Alpha sample", "pred": ["L6", "L7", "C5"], "succ": [], "dur": 15, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2027-10-18", "fine": "2027-11-08", "margine": null, "riga": 63}, {"id": "B1", "breve": "Ipotesi finanziarie", "azione": "Completare le ipotesi finanziarie: prezzo e costo del modulo, volumi, servizi, costi di struttura, investimenti, finanziamento", "resp": "Lorenzo", "contrib": "Matthew, Sergio", "stato": "Da fare", "filone": "Business", "pred": ["L1", "L2"], "succ": [], "dur": 15, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2027-05-14", "fine": "2027-06-04", "margine": null, "riga": 65}, {"id": "B2", "breve": "Prezzi di pacchetti dati, EVK e servizi", "azione": "Definire i prezzi dei pacchetti dati ed EVK e dei servizi", "resp": "Lorenzo", "contrib": "Gianmarco, Marco, Leonardo", "stato": "Da fare", "filone": "Business", "pred": [], "succ": ["B3"], "dur": 10, "nb": "2027-01-07", "motivo": "dopo le feste", "scad": null, "nota_sc": "", "inizio": "2027-01-07", "fine": "2027-01-20", "margine": null, "riga": 66}, {"id": "B3", "breve": "Contatti di partenza (assicurazioni, telematica, Marelli)", "azione": "Avviare i contatti di partenza: Octo Telematics, UnipolSai, Generali, Targa Telematics, Meta System, Marelli", "resp": "Lorenzo", "contrib": "Leonardo, Gianmarco", "stato": "Da fare", "filone": "Business", "pred": ["B2"], "succ": [], "dur": 20, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2027-01-21", "fine": "2027-02-17", "margine": null, "riga": 67}, {"id": "B4", "breve": "Calendario delle tappe operative e delle prime consegne", "azione": "Fissare il calendario delle tappe operative e delle prime consegne", "resp": "Lorenzo", "contrib": "Matthew", "stato": "Da fare", "filone": "Business", "pred": ["A7", "P10"], "succ": [], "dur": 5, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2027-04-02", "fine": "2027-04-08", "margine": null, "riga": 68}, {"id": "B5", "breve": "Incontro con Ferrari a Sarzana", "azione": "Preparare l'incontro con Ferrari a Sarzana", "resp": "Michele", "contrib": "Lorenzo", "stato": "Da fare", "filone": "Business", "pred": [], "succ": [], "dur": 5, "nb": "2027-01-07", "motivo": "data dell'incontro non indicata nei documenti: posizione provvisoria", "scad": null, "nota_sc": "", "inizio": "2027-01-07", "fine": "2027-01-13", "margine": null, "riga": 69}, {"id": "F1", "breve": "Conferme a Fusion Graph", "azione": "Rispondere a Fusion Graph sulle conferme richieste: misura reale come evento àncora, copertura 2-way, augmentation, RUBBER, riclassificazione di NONE_AMBIENT", "resp": "Marco", "contrib": "Davide, Pierpaolo, Sergio, Gianmarco", "stato": "Da fare", "filone": "Fusion Graph", "pred": [], "succ": ["T3", "T5", "F2", "F5", "F6"], "dur": 5, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2026-12-21", "fine": "2026-12-28", "margine": null, "riga": 71}, {"id": "F2", "breve": "Piano degli esperimenti di ri-misurazione", "azione": "Stendere il piano degli esperimenti di ri-misurazione: 1.600 misure reali con i tre canali su un clock comune", "resp": "Gianmarco", "contrib": "Marco, Matthew", "stato": "Da fare", "filone": "Fusion Graph", "pred": ["F1", "F3"], "succ": ["F8"], "dur": 10, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2027-01-21", "fine": "2027-02-03", "margine": null, "riga": 72}, {"id": "F3", "breve": "Posizione del sensore e mappatura delle coordinate", "azione": "Fornire la posizione di montaggio del sensore e il file di mappatura delle coordinate F/C/R per ogni parte", "resp": "Gianmarco", "contrib": "Marco, Matthew", "stato": "Da fare", "filone": "Fusion Graph", "pred": [], "succ": ["F2"], "dur": 5, "nb": "2027-01-14", "motivo": "dopo la risposta BMW (stesso responsabile di T1)", "scad": null, "nota_sc": "", "inizio": "2027-01-14", "fine": "2027-01-20", "margine": null, "riga": 73}, {"id": "F4", "breve": "Contenuto delle registrazioni NONE_Ambient", "azione": "Verificare che cosa contengono le registrazioni NONE_Ambient esistenti", "resp": "Marco", "contrib": "Gianmarco", "stato": "Da fare", "filone": "Fusion Graph", "pred": [], "succ": [], "dur": 3, "nb": "2027-01-07", "motivo": "dopo le feste", "scad": null, "nota_sc": "", "inizio": "2027-01-07", "fine": "2027-01-11", "margine": null, "riga": 74}, {"id": "F5", "breve": "Veicoli o banchi vetro per WINDOW_BREAK", "azione": "Procurare i veicoli o i banchi vetro per le prove distruttive WINDOW_BREAK", "resp": "Lorenzo", "contrib": "Gianmarco", "stato": "Da fare", "filone": "Fusion Graph", "pred": ["F1"], "succ": ["F8"], "dur": 30, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2026-12-29", "fine": "2027-02-10", "margine": null, "riga": 75}, {"id": "F6", "breve": "Cinque tipi di parcheggio; grandine e animale", "azione": "Individuare i cinque tipi di parcheggio per NONE_BACKGROUND e definire come riprodurre grandine e atterraggio di un animale", "resp": "Marco", "contrib": "Michele", "stato": "Da fare", "filone": "Fusion Graph", "pred": ["F1"], "succ": ["F8"], "dur": 10, "nb": "2027-02-15", "motivo": "dopo l'incontro BMW (stesso responsabile di demo e studio forza)", "scad": null, "nota_sc": "", "inizio": "2027-02-15", "fine": "2027-02-26", "margine": null, "riga": 76}, {"id": "F7", "breve": "Modifiche allo schema vms-exp-1.1", "azione": "Valutare le cinque modifiche allo schema vms-exp-1.1 e registrare la frequenza di campionamento per canale", "resp": "Marco", "contrib": "Davide", "stato": "Da fare", "filone": "Fusion Graph", "pred": [], "succ": ["F8"], "dur": 5, "nb": "2027-02-15", "motivo": "dopo l'incontro BMW (stesso responsabile di demo e studio forza)", "scad": null, "nota_sc": "", "inizio": "2027-02-15", "fine": "2027-02-19", "margine": null, "riga": 77}, {"id": "F8", "breve": "Campagna di ri-misurazione (1.600 misure reali)", "azione": "Eseguire la campagna di ri-misurazione", "resp": "Gianmarco", "contrib": "Marco", "stato": "Da fare", "filone": "Fusion Graph", "pred": ["F2", "F5", "F6", "F7"], "succ": [], "dur": 40, "nb": null, "motivo": "", "scad": null, "nota_sc": "", "inizio": "2027-03-01", "fine": "2027-04-26", "margine": null, "riga": 78}]};
+(function () {
+  const $ = id => document.getElementById(id);
+  const MS = 86400000, day = s => Math.round(Date.parse(s + 'T00:00:00Z') / MS);
+  const MESI = ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic'];
+  const fmt = s => { if (!s) return ''; const d = new Date(s + 'T00:00:00Z'); return d.getUTCDate() + ' ' + MESI[d.getUTCMonth()] + ' ' + d.getUTCFullYear(); };
+  const fmtS = s => { const d = new Date(s + 'T00:00:00Z'); return d.getUTCDate() + ' ' + MESI[d.getUTCMonth()]; };
+  const D0 = day(DATI.inizio), ND = DATI.settimane * 7;
+  const A = DATI.azioni, by = {}; A.forEach(a => by[a.id] = a);
+  const col = f => 'var(--s' + (DATI.filoni.indexOf(f) + 1) + ')';
+  const NS = 'http://www.w3.org/2000/svg';
+  function el(tag, at, txt) { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); if (txt != null) e.textContent = txt; return e; }
+  function h(tag, txt, cls) { const e = document.createElement(tag); if (txt != null) e.textContent = txt; if (cls) e.className = cls; return e; }
+  const marg = m => m == null ? '' : m < 0 ? Math.abs(m) + ' g di ritardo' : m === 0 ? 'nessun margine' : m + ' g di margine';
+
+  // ---- legenda e filtro
+  DATI.filoni.forEach(f => { const s = h('span'); const w = h('i', null, 'sw'); w.style.background = col(f); s.append(w, f + ' (' + A.filter(a => a.filone === f).length + ')'); $('legend').append(s); });
+  const sel = $('who'); sel.append(new Option('Tutti', ''));
+  DATI.persone.forEach(p => sel.append(new Option(p + ' (' + A.filter(a => a.resp === p).length + ')', p)));
+
+  // ---- Gantt
+  const LW = 452, WW = 18, PX = WW / 7, TOP = 64, RH = 22, HH = 28, W = LW + DATI.settimane * WW + 70;
+  const X = d => LW + (d - D0) * PX;
+  let rowEls = {};
+  function draw() {
+    const who = sel.value, con = $('con').checked, svg = $('g');
+    const vis = A.filter(a => !who || a.resp === who || (con && a.contrib.split(',').map(s => s.trim()).includes(who)));
+    $('cnt').textContent = who ? vis.length + ' azioni su ' + A.length : '';
+    svg.textContent = ''; rowEls = {};
+    const groups = DATI.filoni.map(f => [f, vis.filter(a => a.filone === f)]).filter(g => g[1].length);
+    const H = TOP + groups.reduce((s, g) => s + HH + g[1].length * RH, 0) + 14;
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    // mesi
+    for (let d = D0; d < D0 + ND; d++) {
+      const dt = new Date(d * MS);
+      if (dt.getUTCDate() === 1 || d === D0) {
+        if (dt.getUTCDate() === 1) svg.append(el('line', { x1: X(d), x2: X(d), y1: TOP - 14, y2: H - 8, stroke: 'var(--line)', 'stroke-width': 1 }));
+        const next = new Date(Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth() + 1, 1)) / MS;
+        if (Math.min(next, D0 + ND) - d >= 14) svg.append(el('text', { x: X(d) + 4, y: TOP - 4, class: 'sec' }, MESI[dt.getUTCMonth()] + (dt.getUTCMonth() === 0 || d === D0 ? ' ' + dt.getUTCFullYear() : '')));
+      }
+    }
+    // tappe
+    DATI.tappe.forEach((t, i) => {
+      const x = X(day(t.da)), y = 14 + (i % 2) * 15;
+      svg.append(el('line', { x1: x, x2: x, y1: y + 4, y2: H - 8, stroke: 'var(--text-secondary)', 'stroke-width': 1, 'stroke-dasharray': '4 4' }));
+      const right = x > LW + DATI.settimane * WW - 200;
+      const lab = t.nome.split(':')[0].replace(' e consegna della 535d Touring', '').replace(' (Las Vegas)', '') + (t.nome.indexOf('BMW:') === 0 ? ':' + t.nome.split(':')[1].replace(' di prossima generazione', '').replace(' del Tier-1', '') : '') +
+        ' · ' + (t.da === t.a ? 'entro ' + fmtS(t.a) : (t.da.slice(0, 7) === t.a.slice(0, 7) ? String(+t.da.slice(8)) : fmtS(t.da)) + '–' + fmtS(t.a));
+      const tx = el('text', { x: right ? x - 5 : x + 5, y: y, class: 'b', 'text-anchor': right ? 'end' : 'start' }, lab);
+      const ti = el('title', {}, t.nome + ' — ' + t.fonte); tx.append(ti); svg.append(tx);
+    });
+    // oggi
+    const now = Math.floor(Date.now() / MS);
+    if (now > D0 && now < D0 + ND) {
+      svg.append(el('line', { x1: X(now), x2: X(now), y1: TOP - 14, y2: H - 8, stroke: 'var(--text-primary)', 'stroke-width': 1.5 }));
+      svg.append(el('text', { x: X(now) + 4, y: H - 10, class: 'sec' }, 'oggi'));
+    }
+    let y = TOP;
+    groups.forEach(([f, rows]) => {
+      svg.append(el('rect', { x: 0, y: y, width: W, height: HH - 4, fill: 'var(--surface-2)' }));
+      svg.append(el('rect', { x: 10, y: y + 7, width: 11, height: 11, rx: 3, fill: col(f) }));
+      svg.append(el('text', { x: 28, y: y + 17, class: 'b' }, f));
+      y += HH;
+      rows.forEach(a => {
+        const g = el('g', { class: 'row', tabindex: 0 }); rowEls[a.id] = g;
+        g.append(el('rect', { x: 0, y: y - 2, width: W, height: RH, fill: 'transparent' }));
+        g.append(el('text', { x: 10, y: y + 13, class: 'b' }, a.id));
+        const nome = a.breve.length > 50 ? a.breve.slice(0, 49) + '…' : a.breve;
+        g.append(el('text', { x: 46, y: y + 13 }, nome + (a.stato === 'In corso' ? '  · in corso' : '')));
+        g.append(el('text', { x: LW - 10, y: y + 13, class: 'sec', 'text-anchor': 'end' }, a.resp));
+        const x1 = X(day(a.inizio)), x2 = X(day(a.fine) + 1);
+        g.append(el('rect', { x: x1, y: y + 3, width: Math.max(x2 - x1, 4), height: 12, rx: 4, fill: col(f) }));
+        if (a.scad) {
+          const xs = X(day(a.scad)), late = a.margine < 0;
+          g.append(el('path', { d: 'M' + xs + ' ' + (y + 2) + ' l6 7 l-6 7 l-6 -7 z', fill: late ? 'var(--critical)' : 'var(--surface-1)', stroke: late ? 'var(--critical)' : 'var(--text-primary)', 'stroke-width': 1.5 }));
+          g.append(el('text', { x: xs + 10, y: y + 13, class: 'sec' }, (late ? '⚠ ' : '') + marg(a.margine)));
+        }
+        g.addEventListener('mouseenter', e => focus(a, e)); g.addEventListener('mousemove', move); g.addEventListener('mouseleave', blur);
+        g.addEventListener('focus', () => { const r = g.getBoundingClientRect(); focus(a, { clientX: r.left + LW * r.width / W, clientY: r.bottom }); }); g.addEventListener('blur', blur);
+        svg.append(g); y += RH;
+      });
+    });
+  }
+  const tip = $('tip');
+  function line(k, v) { const d = h('div'); d.append(h('span', k + ' ', 'k'), v); return d; }
+  function focus(a, e) {
+    const keep = new Set([a.id, ...a.pred, ...a.succ]);
+    for (const id in rowEls) rowEls[id].classList.toggle('dim', !keep.has(id));
+    tip.textContent = '';
+    const t = h('div'); t.append(h('b', a.id + ' · ' + a.filone)); tip.append(t, h('div', a.azione));
+    tip.append(line('Responsabile', a.resp + (a.contrib ? ' · con ' + a.contrib : '')), line('Stato', a.stato),
+      line('Date calcolate', fmt(a.inizio) + ' → ' + fmt(a.fine) + ' (' + a.dur + ' giorni lavorativi, stima)'));
+    if (a.pred.length) tip.append(line('Dipende da', a.pred.join(', ')));
+    if (a.succ.length) tip.append(line('Sblocca', a.succ.join(', ')));
+    if (a.nb) tip.append(line('Non prima di', fmt(a.nb) + (a.motivo ? ' — ' + a.motivo : '')));
+    if (a.scad) tip.append(line('Scadenza', fmt(a.scad) + ' · ' + marg(a.margine)));
+    tip.style.display = 'block'; move(e);
+  }
+  function move(e) {
+    const r = tip.getBoundingClientRect(); let x = e.clientX + 16, y = e.clientY + 16;
+    if (x + r.width > innerWidth - 8) x = Math.max(8, e.clientX - r.width - 16);
+    if (y + r.height > innerHeight - 8) y = Math.max(8, e.clientY - r.height - 16);
+    tip.style.left = x + 'px'; tip.style.top = y + 'px';
+  }
+  function blur() { tip.style.display = 'none'; for (const id in rowEls) rowEls[id].classList.remove('dim'); }
+  sel.onchange = draw; $('con').onchange = draw; draw();
+
+  // ---- scadenze
+  (function () {
+    const t = $('scad'), hr = t.insertRow();
+    ['Scadenza', 'ID', 'Azione', 'Responsabile', 'Fine calcolata', 'Margine', 'Dipende da'].forEach(x => hr.append(h('th', x)));
+    A.filter(a => a.scad).sort((a, b) => day(a.scad) - day(b.scad)).forEach(a => {
+      const r = t.insertRow();
+      [fmt(a.scad), a.id, a.breve, a.resp, fmt(a.fine), (a.margine < 0 ? '⚠ ' : '') + marg(a.margine), a.pred.join(', ')].forEach(x => r.append(h('td', x)));
+    });
+  })();
+
+  // ---- carico
+  (function () {
+    const t = $('heat'), hr = t.insertRow(); hr.append(h('th', 'Responsabile', 'p'), h('th', 'max', 'p'));
+    const wk = []; for (let k = 0; k < DATI.settimane; k++) wk.push(D0 + 7 * k);
+    wk.forEach(w => { const d = new Date(w * MS); const c = h('th', d.getUTCDate() <= 7 ? MESI[d.getUTCMonth()] : ''); c.title = 'settimana del ' + d.getUTCDate() + ' ' + MESI[d.getUTCMonth()] + ' ' + d.getUTCFullYear(); hr.append(c); });
+    DATI.persone.forEach(p => {
+      const mine = A.filter(a => a.resp === p), cnt = wk.map(w => mine.filter(a => day(a.inizio) < w + 7 && day(a.fine) >= w));
+      const r = t.insertRow(); r.append(h('td', p, 'p'), h('td', String(Math.max(...cnt.map(c => c.length))), 'p'));
+      cnt.forEach((c, k) => { const td = h('td', c.length ? String(c.length) : ''); td.style.background = 'rgba(var(--heat),' + Math.min(c.length / 6, 1).toFixed(2) + ')';
+        if (c.length) td.title = p + ', settimana del ' + fmtS(new Date(wk[k] * MS).toISOString().slice(0, 10)) + ': ' + c.map(a => a.id).join(', '); r.append(td); });
+    });
+  })();
+
+  // ---- tabella completa
+  (function () {
+    const t = $('all'), hr = t.insertRow();
+    ['ID', 'Azione', 'Filone', 'Responsabile', 'Con il contributo di', 'Stato', 'Dipende da', 'Durata stimata', 'Non prima di', 'Inizio', 'Fine', 'Scadenza', 'Margine'].forEach(x => hr.append(h('th', x)));
+    A.forEach(a => { const r = t.insertRow();
+      [a.id, a.azione, a.filone, a.resp, a.contrib, a.stato, a.pred.join(', '), a.dur + ' g', fmt(a.nb), fmt(a.inizio), fmt(a.fine), fmt(a.scad), marg(a.margine)].forEach(x => r.append(h('td', x))); });
+  })();
+})();
+</script>
+</body>
+</html>
