@@ -1124,11 +1124,15 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
   // ricompone la riga fino al fine riga), cosi' passano anche senza MTU allargato.
   var PAR_MS = 5000, thIdx = 0, thText = '';
   var TH_GROUPS = [['thg.dec', ['event_threshold', 'accept_probability', 'minimum_margin']],
-    ['thg.fast', ['selection_frames', 'rearm_gap_frames', 'relative_prominence', 'minimum_distance_frames']]];
+    ['thg.fast', ['selection_frames', 'rearm_gap_frames', 'relative_prominence', 'minimum_distance_frames']],
+    ['thg.lp1', ['sniffer_threshold', 'mic_on_ms', 'mic_off_ms', 'settle_ms', 'acc_wake', 'acc_wake_threshold', 'acc_hold_ms',
+      'refractory_ms', 'pipeline']]];
   // valori ammessi (la scheda prende il piu' vicino) e parametri che la scheda porta al passo (bin da 0,1 s, interi)
   var TH_CHOICES = { none_percentile: [95, 97.5, 99, 99.5, 99.9] };
   var TH_SNAP = ['bridge_s', 'merge_s', 'padding_s', 'min_active_s', 'none_min_modalities', 'minimum_distance_frames', 'selection_frames', 'rearm_gap_frames'];
   var TH_HIDE = ['mode'];
+  // parametri che la scheda tiene interi (LP1): si arrotondano all'intero, non al passo
+  var TH_INT = ['mic_on_ms', 'mic_off_ms', 'settle_ms', 'acc_wake', 'acc_wake_threshold', 'acc_hold_ms', 'refractory_ms', 'pipeline'];
   function sendLine(s, str) {
     var d = enc.encode(str), p = Promise.resolve();
     for (var i = 0; i < d.length; i += 20) (function (c) {
@@ -1216,12 +1220,13 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
       ts.textContent = p.name + '  ·  ' + num(p.min) + '–' + num(p.max) + (parChanged(p) ? '  ·  ' + T('th.was', [num(p.cur)]) : '');
       thCount();
     }
-    var choices = TH_CHOICES[p.name], snap = TH_SNAP.indexOf(p.name) >= 0;
+    var choices = TH_CHOICES[p.name], snap = TH_SNAP.indexOf(p.name) >= 0, whole = TH_INT.indexOf(p.name) >= 0;
     function set(v, fromInput) {
       if (isNaN(v)) v = p.cur;
       v = Math.min(p.max, Math.max(p.min, v));
       if (choices) v = choices.reduce(function (b, c) { return Math.abs(c - v) < Math.abs(b - v) ? c : b; }, choices[0]);
       else if (snap) v = Math.round(v / p.step) * p.step;
+      else if (whole) v = Math.round(v);
       p.val = +v.toFixed(4);
       if (!fromInput || p.val !== v) inp.value = num(p.val);
       mark();
@@ -1479,12 +1484,33 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
     'dg.o.low': ['scartato: sniffer sotto soglia', 'rejected: sniffer below threshold', '기각: 스니퍼 임계값 미만'],
     'dg.o.amb': ['scartato: classi incerte', 'rejected: classes too close', '기각: 클래스 불확실'],
     'dg.o.sel': ['non scelto (un altro candidato vicino ha vinto)', 'not selected (a nearby candidate won)', '선택 안 됨 (가까운 다른 후보가 선택됨)'],
-    'dg.note': ['COME LEGGERLA\n• Flusso dei sensori: se i microfoni danno circa 50 blocchi al secondo e l\'accelerometro circa 100 campioni al secondo, i dati arrivano alla scheda. Zero o errori che crescono = problema del sensore o del collegamento.\n• Colpi: ogni riga è un candidato che il rilevatore ha proposto. Colpisci l\'auto e guarda: nessuna riga = il colpo non supera la soglia di attività (segnale troppo debole o sensore fermo); «sniffer sotto soglia» = il primo classificatore lo considera rumore; «classi incerte» o una classe diversa = lo vede ma lo classifica altro.\n• Questo firmware non trasmette l\'ampiezza di ogni sensore: un microfono che dà solo zeri si riconosce solo indirettamente (nessun candidato). Per i livelli AIR / VIB / ACC serve una registrazione con RecorderB1.\n• «Salva diagnosi» scarica tutto in un file da allegare.',
-      'HOW TO READ IT\n• Sensor data flow: if the microphones give about 50 blocks per second and the accelerometer about 100 samples per second, data is reaching the board. Zero, or errors that keep growing = sensor or wiring problem.\n• Hits: each row is a candidate proposed by the detector. Hit the car and watch: no row = the hit does not pass the activity threshold (signal too weak or sensor not working); “sniffer below threshold” = the first classifier takes it for noise; “classes too close” or another class = it is seen but classified as something else.\n• This firmware does not transmit the amplitude of each sensor: a microphone giving only zeros shows up only indirectly (no candidates). For AIR / VIB / ACC levels a RecorderB1 recording is needed.\n• “Save diagnostics” downloads everything to a file you can attach.',
-      '읽는 방법\n• 센서 데이터 흐름: 마이크가 초당 약 50블록, 가속도계가 초당 약 100샘플이면 데이터가 보드에 도달하고 있습니다. 0이거나 오류가 계속 증가하면 센서 또는 연결 문제입니다.\n• 타격: 각 행은 감지기가 제안한 후보입니다. 차량을 타격하고 확인하세요: 행이 없음 = 활동 임계값을 넘지 못함 (신호가 너무 약하거나 센서 미작동); “스니퍼 임계값 미만” = 첫 번째 분류기가 잡음으로 판단; “클래스 불확실” 또는 다른 클래스 = 감지했지만 다르게 분류.\n• 이 펌웨어는 각 센서의 진폭을 전송하지 않습니다. AIR / VIB / ACC 레벨은 RecorderB1 녹음이 필요합니다.\n• “진단 저장”은 모든 내용을 파일로 내려받습니다.']
+    'dg.note': ['COME LEGGERLA\n• Flusso dei sensori: se i microfoni danno circa 50 blocchi al secondo e l\'accelerometro circa 100 campioni al secondo, i dati arrivano alla scheda. Zero o errori che crescono = problema del sensore o del collegamento.\n• Colpi: ogni riga è un candidato che il rilevatore ha proposto. Colpisci l\'auto e guarda: nessuna riga = il colpo non supera la soglia di attività (segnale troppo debole o sensore fermo); «sniffer sotto soglia» = il primo classificatore lo considera rumore; «classi incerte» o una classe diversa = lo vede ma lo classifica altro.\n• Questo firmware non trasmette l\'ampiezza di ogni sensore: un microfono che dà solo zeri si riconosce solo indirettamente (nessun candidato). Per i livelli AIR / VIB / ACC serve una registrazione con RecorderB1.\n• Firmware LP1 (6.6-flp1-f): «audio finestra / picco» è la parte della finestra del colpo e del suo picco in cui i microfoni erano accesi; 0 al picco = al momento del picco i microfoni erano spenti. «trattenuto» = evento entro refractory_ms dal precedente.\n• «Salva diagnosi» scarica tutto in un file da allegare.',
+      'HOW TO READ IT\n• Sensor data flow: if the microphones give about 50 blocks per second and the accelerometer about 100 samples per second, data is reaching the board. Zero, or errors that keep growing = sensor or wiring problem.\n• Hits: each row is a candidate proposed by the detector. Hit the car and watch: no row = the hit does not pass the activity threshold (signal too weak or sensor not working); “sniffer below threshold” = the first classifier takes it for noise; “classes too close” or another class = it is seen but classified as something else.\n• This firmware does not transmit the amplitude of each sensor: a microphone giving only zeros shows up only indirectly (no candidates). For AIR / VIB / ACC levels a RecorderB1 recording is needed.\n• LP1 firmware (6.6-flp1-f): “audio window / peak” is the share of the hit window and of its peak during which the microphones were on; 0 at the peak = the microphones were off at the peak. “held back” = event within refractory_ms of the previous one.\n• “Save diagnostics” downloads everything to a file you can attach.',
+      '읽는 방법\n• 센서 데이터 흐름: 마이크가 초당 약 50블록, 가속도계가 초당 약 100샘플이면 데이터가 보드에 도달하고 있습니다. 0이거나 오류가 계속 증가하면 센서 또는 연결 문제입니다.\n• 타격: 각 행은 감지기가 제안한 후보입니다. 차량을 타격하고 확인하세요: 행이 없음 = 활동 임계값을 넘지 못함 (신호가 너무 약하거나 센서 미작동); “스니퍼 임계값 미만” = 첫 번째 분류기가 잡음으로 판단; “클래스 불확실” 또는 다른 클래스 = 감지했지만 다르게 분류.\n• 이 펌웨어는 각 센서의 진폭을 전송하지 않습니다. AIR / VIB / ACC 레벨은 RecorderB1 녹음이 필요합니다.\n• LP1 펌웨어 (6.6-flp1-f): “오디오 윈도우 / 피크”는 타격 윈도우와 피크 중 마이크가 켜져 있던 비율입니다. 피크에서 0 = 피크 순간 마이크가 꺼져 있었음. “보류” = 이전 이벤트로부터 refractory_ms 이내의 이벤트.\n• “진단 저장”은 모든 내용을 파일로 내려받습니다.']
   };
   Object.keys(DGT).forEach(function (k) { D[k] = DGT[k]; });
-  function dgOf(s) { if (!s.dg) s.dg = { on: false, stat: null, rate: null, cands: [], self: '', boot: '', log: [] }; return s.dg; }
+  // LP1 (6.6-flp1-f, 29/12/2026): nomi in chiaro dei 9 parametri e testi della diagnosi (righe CLP / RFR, STAT piu' lunga)
+  var LPT = {
+    'thg.lp1': ['LP1 · Low Power (6.6-flp1-f)', 'LP1 · Low Power (6.6-flp1-f)', 'LP1 · 저전력 (6.6-flp1-f)'],
+    'thp.sniffer_threshold': ['Soglia evento (sniffer) · Davide sulla validation: 0,65', 'Event threshold (sniffer) · Davide on validation: 0.65', '이벤트 임계값 (스니퍼) · Davide 검증 기준: 0.65'],
+    'thp.mic_on_ms': ['Microfoni accesi per (ms)', 'Microphones on for (ms)', '마이크 켜짐 시간 (ms)'],
+    'thp.mic_off_ms': ['Microfoni spenti per (ms; 0 = sempre accesi, sconsigliato: LP1 addestrata a intermittenza)', 'Microphones off for (ms; 0 = always on, not recommended: LP1 was trained on intermittent audio)', '마이크 꺼짐 시간 (ms; 0 = 항상 켜짐, 권장하지 않음: LP1은 간헐 오디오로 학습됨)'],
+    'thp.settle_ms': ['Assestamento dopo l\'accensione: audio scartato (ms)', 'Settling after switch-on: audio discarded (ms)', '켜진 후 안정화: 버리는 오디오 (ms)'],
+    'thp.acc_wake': ['Accelerometro accende i microfoni (1 = sì, 0 = no)', 'Accelerometer switches the microphones on (1 = yes, 0 = no)', '가속도계가 마이크를 켬 (1 = 예, 0 = 아니오)'],
+    'thp.acc_wake_threshold': ['Soglia di risveglio dell\'accelerometro (conteggi)', 'Accelerometer wake-up threshold (counts)', '가속도계 깨우기 임계값 (카운트)'],
+    'thp.acc_hold_ms': ['Microfoni tenuti accesi dopo un risveglio (ms)', 'Microphones kept on after a wake-up (ms)', '깨운 뒤 마이크 유지 시간 (ms)'],
+    'thp.refractory_ms': ['Pausa dopo un evento: altri eventi trattenuti (ms, 0 = nessuna)', 'Pause after an event: further events held back (ms, 0 = none)', '이벤트 후 대기: 추가 이벤트 보류 (ms, 0 = 없음)'],
+    'thp.pipeline': ['Elaborazione: 0 = solo sensori, 1 = + feature, 2 = + classificazione ed eventi', 'Processing: 0 = sensors only, 1 = + features, 2 = + classification and events', '처리: 0 = 센서만, 1 = + 특징, 2 = + 분류와 이벤트'],
+    'dg.hl': ['ora|p sniffer|esito|classe|CONTACT|IMPACT|SCRATCH|PERSON|SUSP.|audio finestra / picco', 'time|p sniffer|outcome|class|CONTACT|IMPACT|SCRATCH|PERSON|SUSP.|audio window / peak', '시간|스니퍼 p|결과|클래스|CONTACT|IMPACT|SCRATCH|PERSON|SUSP.|오디오 윈도우 / 피크'],
+    'dg.o.hold': ['trattenuto: troppo vicino all\'evento precedente (refractory_ms)', 'held back: too close to the previous event (refractory_ms)', '보류: 이전 이벤트와 너무 가까움 (refractory_ms)'],
+    'dg.o.noeval': ['non classificato (pipeline sotto 2)', 'not classified (pipeline below 2)', '분류 안 함 (pipeline 2 미만)'],
+    'dg.lpmic': ['LP1: microfoni accesi / audio valido', 'LP1: microphones on / valid audio', 'LP1: 마이크 켜짐 / 유효 오디오'],
+    'dg.lpwake': ['LP1: risvegli dall\'accelerometro / accensioni dei microfoni (dalla lettura precedente)', 'LP1: accelerometer wake-ups / microphone switch-ons (since the previous reading)', 'LP1: 가속도계 깨우기 / 마이크 켜짐 (이전 읽기 이후)'],
+    'dg.lpdsp': ['LP1: calcolo per blocco medio / massimo · classificazione massimo', 'LP1: processing per block average / max · classification max', 'LP1: 블록당 처리 평균 / 최대 · 분류 최대'],
+    'dg.lppipe': ['LP1: elaborazione (2 = eventi attivi) · eventi trattenuti', 'LP1: processing (2 = events on) · events held back', 'LP1: 처리 (2 = 이벤트 활성) · 보류된 이벤트']
+  };
+  Object.keys(LPT).forEach(function (k) { D[k] = LPT[k]; });
+  function dgOf(s) { if (!s.dg) s.dg = { on: false, stat: null, rate: null, cands: [], held: [], self: '', boot: '', log: [] }; return s.dg; }
   function dgSay(m) { document.getElementById('dgMsg').textContent = m || ''; }
   function dgLang() {
     var map = { dgOpen: 'dg.open', dgOpenNote: 'dg.open_note', dgTitle: 'dg.title', dgStart: 'dg.start', dgStop: 'dg.stop', dgSelf: 'dg.self', dgSave: 'dg.save',
@@ -1496,7 +1522,7 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
   // righe del canale testo che servono alla diagnosi
   function dgLine(s, line) {
     var c = line.charAt(0);
-    if (c !== 'S' && c !== 'C' && c !== 'B') return;
+    if (c !== 'S' && c !== 'C' && c !== 'B' && c !== 'R') return;
     var g = dgOf(s), p = line.split(','), now = Date.now();
     if (p[0] === 'STAT' && p.length >= 24) {
       var v = p.map(Number), st = { at: now, v: v };
@@ -1506,7 +1532,15 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
       }
       g.stat = st; g.log.push(new Date(now).toISOString() + ',' + line);
     } else if (p[0] === 'C66' && p.length >= 17) {
+      if (g.cands.length && g.cands[0].lp1) g.cands = [];
       g.cands.unshift({ at: now, p: p }); if (g.cands.length > DG_MAX) g.cands.pop();
+      g.log.push(new Date(now).toISOString() + ',' + line);
+    } else if (p[0] === 'CLP' && p.length >= 16) {   // LP1: CLP,t_picco,t_pronto,valutato,p_sniffer,accettato,classe,p x5,score,audio %,audio picco %,latenza
+      if (g.cands.length && !g.cands[0].lp1) g.cands = [];
+      g.cands.unshift({ at: now, p: p, lp1: true, held: g.held.indexOf(p[1]) >= 0 }); if (g.cands.length > DG_MAX) g.cands.pop();
+      g.log.push(new Date(now).toISOString() + ',' + line);
+    } else if (p[0] === 'RFR' && p.length >= 3) {   // LP1: RFR,classe,t_picco,... evento trattenuto, arriva prima della sua CLP
+      g.held.unshift(p[2]); if (g.held.length > 20) g.held.pop();
       g.log.push(new Date(now).toISOString() + ',' + line);
     } else if (p[0] === 'SELFTEST') { g.self = p.slice(1).join(', '); g.log.push(new Date(now).toISOString() + ',' + line); }
     else if (p[0] === 'BOOTINFO') { g.boot = p.slice(2).join(', '); g.log.push(new Date(now).toISOString() + ',' + line); }
@@ -1561,19 +1595,35 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
       dgRow(flow, T('dg.accerr'), v[19] + ' / ' + v[17] + ' / ' + v[18] + ' / ' + v[23], v[19] > 0 || v[23] > 0 ? 'bad' : '');
       dgRow(flow, T('dg.cnt'), v[4] + ' / ' + v[5] + ' / ' + v[6], '');
       dgRow(flow, T('dg.cpu'), v[22] + ' %  ·  ' + v[11] + ' ms', '');
+      if (v.length >= 34) {   // LP1: 9 campi dopo i 24 delle 6.6, calcolati dalla STAT precedente
+        dgRow(flow, T('dg.lpmic'), v[25].toFixed(1) + ' %  /  ' + v[26].toFixed(1) + ' %', '');
+        dgRow(flow, T('dg.lpwake'), v[27] + ' / ' + v[28], '');
+        dgRow(flow, T('dg.lpdsp'), v[29] + ' / ' + v[30] + ' µs  ·  ' + v[31] + ' µs', '');
+        dgRow(flow, T('dg.lppipe'), v[33] + '  ·  ' + v[32], v[33] < 2 ? 'bad' : '');
+      }
     }
     if (g.boot) dgRow(flow, T('dg.model'), g.boot, '');
     if (g.self) dgRow(flow, T('dg.selfrow'), g.self, /^(\d+)\/\1\b/.test(g.self) ? 'ok' : 'bad');
     if (!g.cands.length) { cand.appendChild(el('p', 'setnote', g.on ? T('dg.nocand') : T('dg.nodata'))); return; }
     var tb = el('table'), tr = el('tr');
     tb.style.cssText = 'border-collapse:collapse;font-size:13px;width:100%;white-space:nowrap';
-    T('dg.h').split('|').forEach(function (h) { var th = el('th', '', h); th.style.cssText = 'text-align:left;padding:4px 8px;color:var(--mut);font-weight:600'; tr.appendChild(th); });
+    T(g.cands[0].lp1 ? 'dg.hl' : 'dg.h').split('|').forEach(function (h) { var th = el('th', '', h); th.style.cssText = 'text-align:left;padding:4px 8px;color:var(--mut);font-weight:600'; tr.appendChild(th); });
     tb.appendChild(tr);
     g.cands.slice(0, 60).forEach(function (c) {
-      var p = c.p, d = new Date(c.at), acc = p[4] === '1', emi = p[5] === '1', amb = p[8] === '1';
-      var out = emi ? T('dg.o.ev', [p[6]]) : !acc ? T('dg.o.low') : amb ? T('dg.o.amb') : T('dg.o.sel');
-      var cells = [pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()), (+p[3]).toFixed(2), out, acc ? p[7] : '—'];
-      for (var k = 9; k < 14; k++) cells.push(acc && isFinite(+p[k]) ? (+p[k]).toFixed(2) : '—');
+      var p = c.p, d = new Date(c.at), hms = pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()), acc, emi, out, cells, k;
+      if (c.lp1) {   // CLP della LP1: accettato = sopra la soglia dello sniffer; emesso se non trattenuto da refractory_ms
+        acc = p[5] === '1'; emi = acc && !c.held;
+        out = emi ? T('dg.o.ev', [p[6]]) : acc ? T('dg.o.hold') : p[3] === '1' ? T('dg.o.low') : T('dg.o.noeval');
+        cells = [hms, p[3] === '1' ? (+p[4]).toFixed(2) : '—', out, acc ? p[6] : '—'];
+        for (k = 7; k < 12; k++) cells.push(acc && isFinite(+p[k]) ? (+p[k]).toFixed(2) : '—');
+        cells.push(Math.round(+p[13]) + ' / ' + Math.round(+p[14]) + ' %');
+      } else {
+        var amb = p[8] === '1';
+        acc = p[4] === '1'; emi = p[5] === '1';
+        out = emi ? T('dg.o.ev', [p[6]]) : !acc ? T('dg.o.low') : amb ? T('dg.o.amb') : T('dg.o.sel');
+        cells = [hms, (+p[3]).toFixed(2), out, acc ? p[7] : '—'];
+        for (k = 9; k < 14; k++) cells.push(acc && isFinite(+p[k]) ? (+p[k]).toFixed(2) : '—');
+      }
       var row = el('tr');
       cells.forEach(function (x, k) {
         var td = el('td', '', x); td.style.cssText = 'padding:4px 8px;border-top:1px solid #1e3050' + (k === 2 ? ';font-weight:700;color:' + (emi ? '#2DC653' : '#f5c400') : '');
@@ -1590,6 +1640,9 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
       lines.push('', 'BOARD,' + (s.devName || '') + ',' + s.car);
       lines.push('# STAT,uptime_s,ready,blocks_20ms,candidates,accepted,emitted,errors,acc_merged,acc_late,acc_over,max_latency_ms,mic_blocks,gap_blocks,restart_gaps,pdm_restarts,acc_samples,acc_queue_full,acc_fifo_ovr,acc_spi_err,mic_queue_max,tx_dropped,engine_cpu_pct,blocks_without_acc,last_error');
       lines.push('# C66,t_peak,t_ready,p_sniffer,accepted,emitted,class,rf_class,ambiguous,p_CONTACT,p_IMPACT,p_SCRATCH,p_PERSON,p_SUSPICIOUS,p_max,margin,latency_ms');
+      lines.push('# LP1 (6.6-flp1-f): STAT adds mic_on_pct,valid_audio_pct,acc_wakes,mic_switch_ons,dsp_us_avg,dsp_us_max,rf_us_max,held_back,pipeline (since the previous STAT; maxima and held_back since start)');
+      lines.push('# CLP,t_peak,t_ready,evaluated,p_sniffer,accepted,class,p_CONTACT,p_IMPACT,p_SCRATCH,p_PERSON,p_SUSPICIOUS,detector_score,valid_audio_window_pct,valid_audio_peak_pct,latency_ms');
+      lines.push('# RFR,class,t_peak,p_max,p_sniffer,latency_ms   (event held back by refractory_ms)');
       lines = lines.concat(s.dg.log);
     });
     var a = document.createElement('a'), d = new Date();
