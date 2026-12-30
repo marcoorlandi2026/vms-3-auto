@@ -1,0 +1,805 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VMS · Damage RC6</title>
+<!-- VMS test page for the two BMW RC6 firmwares of 30/12/2026 (Davide's models, no retraining):
+       dmgr6b-f  = BMW RC6 B, historical bundle (signature 648b2a70dd9243e6), delivered with profile B (IMPACT 0.74)
+       dmgr6ae-f = BMW RC6 AE hybrid, autoencoders + support RF (signature d8db3146818bdcd9), nominal profile
+     The page tells the two apart by the firmware name (HELLO / BOOT) or, failing that, by the parameter list (P line).
+     One IC6A board over Bluetooth LE (Nordic UART Service). Reads the text channel 6e400004 and uses the lines
+       EVT,<IMPACT|SCRATCH>,<t_s>,<p_type>,<p_damage>,<latency_ms>,-1,BMWD,<class>            (MUTED,... = muted on the board)
+       LOC,<t_s>,<ZONE>,<p_front>,<p_rear>,<p_driver>,<p_passenger>,<p_max>,<margin>,<low_confidence>,<muted>,<provisional>
+       EPI,<t_s>,<class>,<p_ep_impact>,<p_ep_scratch>,<candidates>,<anchor>,<emission_frame>,<t_emission>,<recovered>,<p_event>,
+           <p_strike>,<p_type_base_impact>,<p_type_base_scratch>,<zone_provisional>
+           [AE only: ,<ae_mse_none>,<ae_mse_impact>,<ae_mse_scratch>,<fusion_none>,<fusion_impact>,<fusion_scratch>]
+       CDM,<t_peak>,<t_ready>,<p_damage>,<accepted>,0,<class>,NA,<type_low>,<p_impact>,<p_scratch>,<p_type_max>,<type_margin>,
+           <latency_ms>,<p_local>,<p_context>,<anchor>,<p_strike>,<recovered>,<p_event>,<p_type_base_impact>,<p_type_base_scratch>
+           [AE only: ,<ae_mse_none>,<ae_mse_impact>,<ae_mse_scratch>,<fusion_none>,<fusion_impact>,<fusion_scratch>]
+           (one per candidate, with CAND:1; -1 = not computed. AE: p_context = sniffer score)
+       BST,<frames>,<candidates>,<accepted>,<alarms>,...,<max_p_damage>,<suppressed>,<max_p_strike>,<recovered_candidates>,<recovered_alarms>
+       P,<name>=<value>|<min>|<max>|<step>;...      P:OK,<name>=<value>      P:OK,DEFAULT      P:ERR,...
+     Commands sent: CAND:1 / CAND:0, STAT?, P?, P:<name>=<value>, P:DEFAULT.
+     Self-contained: no external files, nothing is sent anywhere. -->
+<style>
+  :root {
+    --bg: #0f1418; --panel: #182026; --line: #2a353d; --text: #e9eef2; --dim: #93a1ab; --car: #25313a;
+    --ok: #2dc653; --warn: #f4a024; --bad: #e5484d; --accent: #3b9eff; --impact: #E63946; --scratch: #A78BFA;
+  }
+  @media (prefers-color-scheme: light) {
+    :root { --bg: #f3f5f7; --panel: #ffffff; --line: #d6dde3; --text: #14202a; --dim: #5c6b77; --car: #e4e9ee; }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.4 system-ui, "Segoe UI", Roboto, sans-serif; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 14px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 12px; }
+  h1 { font-size: 20px; margin: 0; font-weight: 650; }
+  #vchip { font-size: 13px; font-weight: 650; border-radius: 6px; padding: 2px 9px; border: 1.5px solid var(--line); color: var(--dim); }
+  #vchip.on { border-color: var(--accent); color: var(--text); }
+  .grow { flex: 1 1 auto; }
+  button { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+           padding: 9px 14px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; border-color: var(--line); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.small { padding: 5px 10px; font-size: 14px; }
+  .status { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; background: var(--panel); border: 1px solid var(--line);
+            border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; min-height: 46px; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--dim); flex: none; }
+  .dot.ok { background: var(--ok); } .dot.wait { background: var(--warn); } .dot.bad { background: var(--bad); }
+  #board { font-weight: 600; } #state, #fw, #age { color: var(--dim); } #age.late { color: var(--warn); font-weight: 600; }
+  .main { display: grid; grid-template-columns: minmax(260px, 360px) 1fr; gap: 12px; margin-bottom: 12px; }
+  @media (max-width: 760px) { .main { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 12px; }
+  .main .panel { margin-bottom: 0; }
+  .panel h2 { font-size: 13px; letter-spacing: .05em; text-transform: uppercase; color: var(--dim); margin: 0 0 8px; font-weight: 650; }
+  svg { display: block; width: 100%; height: auto; }
+  .zone { fill: var(--car); stroke: var(--line); stroke-width: 2; transition: fill .25s; }
+  .zone.lit { fill: var(--impact); }
+  .zone.lit.prov { stroke: var(--text); stroke-width: 3; stroke-dasharray: 9 6; }
+  .zone.lit.low { fill: var(--warn); }
+  .zl { font-size: 15px; font-weight: 700; fill: var(--text); text-anchor: middle; pointer-events: none; }
+  .zc { font-size: 26px; font-weight: 700; fill: var(--text); text-anchor: middle; font-variant-numeric: tabular-nums; pointer-events: none; }
+  .cab { fill: var(--panel); stroke: var(--line); stroke-width: 2; }
+  .wheel { fill: var(--dim); }
+  .hint { font-size: 12px; fill: var(--dim); text-anchor: middle; }
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+  .tile { border-radius: 12px; padding: 10px; background: var(--panel); border: 2px solid var(--c); text-align: center; transition: background .25s; }
+  .tile .n { font-size: 14px; font-weight: 700; letter-spacing: .04em; color: var(--c); }
+  .tile .v { font-size: 40px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
+  .tile .l { font-size: 12.5px; color: var(--dim); min-height: 18px; font-variant-numeric: tabular-nums; }
+  .tile.lit { background: var(--c); color: #10161a; } .tile.lit .n, .tile.lit .l { color: #10161a; }
+  #lastbox { font-size: 15px; min-height: 150px; }
+  #lastcls { font-size: 30px; font-weight: 700; line-height: 1.2; }
+  #lastzone { font-size: 21px; font-weight: 650; }
+  #lastinfo { color: var(--dim); font-size: 13.5px; margin: 2px 0 8px; font-variant-numeric: tabular-nums; }
+  .pb { display: grid; grid-template-columns: 130px 1fr 48px; gap: 8px; align-items: center; font-size: 13.5px; margin: 3px 0; font-variant-numeric: tabular-nums; }
+  .pb .t { height: 9px; background: var(--car); border-radius: 2px; overflow: hidden; }
+  .pb .t i { display: block; height: 9px; background: var(--accent); width: 0; }
+  .pb.win { font-weight: 700; }
+  .pbgap { height: 8px; }
+  .badge { display: inline-block; font-size: 12px; font-weight: 650; border-radius: 6px; padding: 1px 7px; margin-left: 8px; background: var(--warn); color: #10161a; vertical-align: middle; }
+  .badge.rec { background: var(--accent); color: #fff; } .badge.prov { background: transparent; color: var(--text); border: 1.5px dashed var(--text); }
+  /* candidate meters */
+  .m { display: grid; grid-template-columns: 230px 1fr 150px; gap: 10px; align-items: center; font-size: 14px; margin: 9px 0; font-variant-numeric: tabular-nums; }
+  @media (max-width: 760px) { .m { grid-template-columns: 1fr; gap: 3px; } }
+  .m small { color: var(--dim); }
+  .m .t { position: relative; height: 16px; background: var(--car); border-radius: 3px; }
+  .m .t i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--accent); border-radius: 3px; transition: width .15s; }
+  .m .t i.over { background: var(--ok); }
+  .m .t b { position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1px; background: var(--text); border-radius: 1px; }
+  .m.off { opacity: .45; }
+  .m .v strong { font-size: 17px; }
+  #candline, #boardline, #mnote { color: var(--dim); font-size: 13.5px; font-variant-numeric: tabular-nums; }
+  #verdict { font-size: 15px; font-weight: 600; min-height: 22px; margin-top: 2px; }
+  /* thresholds */
+  .row { display: grid; grid-template-columns: 230px 1fr 64px auto; gap: 10px; align-items: center; margin: 8px 0; }
+  @media (max-width: 760px) { .row { grid-template-columns: 1fr 64px auto; } .row > .k { grid-column: 1 / -1; } }
+  .row .k { font-weight: 600; } .row .k small { display: block; font-weight: 400; color: var(--dim); font-size: 12.5px; }
+  .row input[type=range] { width: 100%; accent-color: var(--accent); }
+  .row .val { font-size: 20px; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+  .presets { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 6px; }
+  #thrnow, #vinfo { color: var(--dim); font-size: 13.5px; min-height: 20px; }
+  details { margin-top: 8px; } summary { cursor: pointer; color: var(--dim); font-size: 14px; }
+  #ptable td, #ptable th { padding: 4px 8px; font-size: 13.5px; }
+  #ptable input { width: 92px; font: inherit; font-size: 13.5px; padding: 3px 6px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 12px; }
+  label.sw { color: var(--dim); font-size: 14px; display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+  label.sw.big { color: var(--text); font-size: 15px; font-weight: 600; }
+  .logbox { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: auto; max-height: 42vh; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { position: sticky; top: 0; background: var(--panel); color: var(--dim); font-weight: 600; }
+  td.r, th.r { text-align: right; }
+  .sq { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 7px; }
+  .empty { padding: 18px; color: var(--dim); text-align: center; }
+  .note { color: var(--dim); font-size: 13px; margin-top: 12px; }
+  #nobt { display: none; background: var(--panel); border: 1px solid var(--bad); border-radius: 8px; padding: 12px 14px; margin-bottom: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>VMS · Damage RC6</h1>
+    <span id="vchip">version not known yet</span>
+    <span class="grow"></span>
+    <button id="connect" class="primary">Connect board</button>
+    <button id="disconnect" disabled>Disconnect</button>
+  </header>
+
+  <div id="nobt">This browser has no Web Bluetooth. Use Chrome or Edge on a Windows PC, a Mac or an Android phone
+    (on iPhone / iPad use the Bluefy browser), with Bluetooth switched on.</div>
+
+  <div class="status"><span id="dot" class="dot"></span><span id="board">No board</span><span id="state">Press “Connect board” and pick the board (its name starts with Vms).</span><span class="grow"></span><span id="age"></span><span id="fw"></span></div>
+
+  <div class="main">
+    <div class="panel">
+      <h2>Where the impact was detected</h2>
+      <svg id="car" viewBox="0 0 300 470" role="img" aria-label="Car seen from above with four zones">
+        <text class="hint" x="150" y="14">front of the car</text>
+        <path id="zFRONT" class="zone" d="M70 24 H230 Q250 24 250 44 V120 H50 V44 Q50 24 70 24 Z"/>
+        <path id="zLEFT" class="zone" d="M50 126 H112 V344 H50 Z"/>
+        <path id="zRIGHT" class="zone" d="M188 126 H250 V344 H188 Z"/>
+        <path id="zREAR" class="zone" d="M50 350 H250 V426 Q250 446 230 446 H70 Q50 446 50 426 Z"/>
+        <rect class="cab" x="118" y="126" width="64" height="218" rx="10"/>
+        <rect class="wheel" x="36" y="70" width="12" height="44" rx="4"/><rect class="wheel" x="252" y="70" width="12" height="44" rx="4"/>
+        <rect class="wheel" x="36" y="356" width="12" height="44" rx="4"/><rect class="wheel" x="252" y="356" width="12" height="44" rx="4"/>
+        <text class="zl" x="150" y="62">FRONT</text><text id="cFRONT" class="zc" x="150" y="96">0</text>
+        <text class="zl" x="150" y="388">REAR</text><text id="cREAR" class="zc" x="150" y="422">0</text>
+        <text id="lLEFT" class="zl" x="86" y="252" transform="rotate(-90 86 252)">DRIVER SIDE</text><text id="cLEFT" class="zc" x="81" y="162">0</text>
+        <text id="lRIGHT" class="zl" x="214" y="252" transform="rotate(90 214 252)">PASSENGER SIDE</text><text id="cRIGHT" class="zc" x="219" y="162">0</text>
+        <text class="hint" x="150" y="464">rear of the car</text>
+      </svg>
+    </div>
+    <div>
+      <div id="tiles" class="tiles"></div>
+      <div class="panel" id="lastbox">
+        <h2>Last event</h2>
+        <div id="lastcls">—</div>
+        <div id="lastzone"></div>
+        <div id="lastinfo">No events yet.</div>
+        <div id="probs"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>What the board heard (strongest candidate of the last 5 s)</h2>
+    <div id="meters"></div>
+    <div id="mnote"></div>
+    <div id="verdict"></div>
+    <div id="candline">Connect a board. The vertical mark on each bar is the threshold.</div>
+    <div id="boardline"></div>
+  </div>
+
+  <div class="panel">
+    <h2>Thresholds on the board</h2>
+    <div id="vinfo">Connect a board: the page reads which RC6 version it runs and shows its thresholds.</div>
+    <div id="rows"></div>
+    <div class="presets" id="presets"></div>
+    <div id="thrnow">Connect a board to read its thresholds.</div>
+    <details id="pall"><summary>All parameters of the board</summary>
+      <table id="ptable"><thead><tr><th>Parameter</th><th class="r">On the board</th><th class="r">Range</th><th>New value</th><th></th></tr></thead><tbody id="pbody"></tbody></table>
+    </details>
+  </div>
+
+  <div class="bar">
+    <label class="sw"><input type="checkbox" id="rhd"> Right-hand drive car (driver on the right)</label>
+    <label class="sw"><input type="checkbox" id="cand" checked> Show candidates (the bars above)</label>
+    <span class="grow"></span>
+    <button id="reset">Reset counters</button>
+    <button id="csv" disabled>Download events CSV</button>
+    <button id="ccsv" disabled>Download candidates CSV</button>
+  </div>
+
+  <div class="logbox">
+    <table>
+      <thead><tr><th class="r">#</th><th>Time</th><th>Class</th><th>Zone</th><th class="r">Zone score</th><th class="r">Type score</th><th class="r">Damage score</th><th id="thDet">Detail</th><th class="r">Delay ms</th></tr></thead>
+      <tbody id="log"></tbody>
+    </table>
+    <div id="empty" class="empty">Events detected by the board appear here, newest first.</div>
+  </div>
+
+  <p class="note" id="vnote"></p>
+  <p class="note">The board reports IMPACT and SCRATCH only; the zone is given for IMPACT only. A dashed outline marks a provisional zone,
+    orange a zone flagged as low confidence. Scores are model scores, not calibrated probabilities.
+    Thresholds changed here go back to the delivered values when the board is powered off.
+    “Show candidates” asks the board for one line per candidate; the page switches it off again when you press Disconnect.
+    One board at a time; nothing is stored or sent elsewhere (use the CSV buttons to keep the lists: every row carries the firmware and the thresholds in force).</p>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var NUS = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+  var RX = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';     // page -> board (commands)
+  var TX = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';     // board -> page (HELLO and short event lines)
+  var TEXT = '6e400004-b5a3-f393-e0a9-e50e24dcca9e';   // board -> page (same text lines as the UART)
+  var LIT_MS = 3000, RETRY_MS = 3000, MAX_ROWS = 500, WAIT_MS = 1500, SILENT_MS = 30000, PEAK_MS = 5000, MAX_CAND = 20000;
+  var ZONES = ['FRONT', 'REAR', 'DRIVER_SIDE', 'PASSENGER_SIDE'];
+  var ZNAME = { FRONT: 'Front', REAR: 'Rear', DRIVER_SIDE: 'Driver side', PASSENGER_SIDE: 'Passenger side' };
+  var COLORS = { IMPACT: '#E63946', SCRATCH: '#A78BFA' };
+  var THR_KEYS = ['event_threshold', 'damage_threshold', 'scratch_threshold', 'strike_enabled', 'strike_threshold'];
+
+  // ---- the two RC6 versions: thresholds, profiles and candidate bars of each
+  var VAR = {
+    B: {
+      name: 'RC6 B', file: 'rc6b', det: 'Path',
+      info: 'RC6 B (firmware dmgr6b-f): Davide’s historical RC6 B bundle. One damage score per candidate, compared with the IMPACT or the SCRATCH threshold depending on the type the model sees; a strike recovery path can add IMPACT.',
+      note: 'RC6 B: the damage score of a candidate is compared with the IMPACT threshold when the type model calls it impact-like, with the SCRATCH threshold when it calls it scratch-like. ' +
+            'When the damage score says no, the recovery path can still give an IMPACT if the strike score passes the strike threshold (that zone is always provisional). ' +
+            'Profile B (IMPACT 0.74) is the delivered one and Davide’s recommendation; profile A (0.72) gives a few more IMPACT and a few more false alarms.',
+      delivered: { damage_threshold: 0.74, scratch_threshold: 0.62, strike_enabled: 1, strike_threshold: 0.30 },
+      rows: [
+        { k: 'damage_threshold', label: 'IMPACT threshold', short: 'IMPACT', dec: 3, sub: 'damage score an impact-like candidate needs: profile B 0.74 (delivered), profile A 0.72. Lower = more events, more false alarms' },
+        { k: 'scratch_threshold', label: 'SCRATCH threshold', short: 'SCRATCH', dec: 3, sub: 'damage score a scratch-like candidate needs (0.62 delivered)' },
+        { k: 'strike_enabled', label: 'Recovery path', short: 'recovery', sw: true, sub: 'strike expert for IMPACT the damage score missed; off = no recovery' },
+        { k: 'strike_threshold', label: 'Strike threshold', short: 'strike', dec: 2, sub: 'recovery path: lower = more IMPACT, more false alarms (0.30 delivered)' }
+      ],
+      presets: [
+        { id: 'pB', label: 'Delivered: profile B (0.74 / 0.62 / 0.30)', title: 'All parameters back to the values the firmware was delivered with', cmds: ['P:DEFAULT'], msg: 'Restoring the delivered values (profile B)…' },
+        { id: 'pA', label: 'Profile A (IMPACT 0.72)', title: 'Davide’s profile A: the delivered values with the IMPACT threshold at 0.72', cmds: ['P:DEFAULT', 'P:damage_threshold=0.72'], msg: 'Setting profile A…' },
+        { id: 'pOff', label: 'Recovery off', title: 'Strike recovery path switched off', cmds: ['P:strike_enabled=0'], msg: 'Switching the recovery path off…', need: 'strike_enabled' }
+      ],
+      profiles: [
+        { name: 'delivered values (profile B)', v: { damage_threshold: 0.74, scratch_threshold: 0.62, strike_enabled: 1, strike_threshold: 0.30 } },
+        { name: 'profile A', v: { damage_threshold: 0.72, scratch_threshold: 0.62, strike_enabled: 1, strike_threshold: 0.30 } }
+      ],
+      meters: [
+        { id: 'I', label: 'Damage score', sub: 'impact-like candidates', short: 'impact-like', k: 'damage_threshold', pick: function (c) { return c.tbS > c.tbI ? NaN : c.pd; } },
+        { id: 'C', label: 'Damage score', sub: 'scratch-like candidates', short: 'scratch-like', k: 'scratch_threshold', pick: function (c) { return c.tbS > c.tbI ? c.pd : NaN; } },
+        { id: 'S', label: 'Strike score', sub: 'recovery path', short: 'strike', k: 'strike_threshold', pick: function (c) { return c.ps; }, off: function () { return !recOn(); } }
+      ],
+      mnote: 'A candidate goes on the impact-like bar or on the scratch-like bar according to the type model; it becomes an event when its bar passes the mark (or the strike bar passes its own).'
+    },
+    AE: {
+      name: 'RC6 AE hybrid', file: 'rc6ae', det: 'Fusion NONE · IMPACT · SCRATCH',
+      info: 'RC6 AE hybrid (firmware dmgr6ae-f): sniffer first, then three autoencoders and a support RF merged into three fusion scores (NONE, IMPACT, SCRATCH). No recovery path. Its scales are not those of RC6 B: do not reuse RC6 B thresholds.',
+      note: 'RC6 AE hybrid: three gates. The sniffer’s event score must pass the event threshold; then the three autoencoders and the support RF give fusion scores for NONE, IMPACT and SCRATCH. ' +
+            'The higher of IMPACT and SCRATCH must beat NONE and pass its own threshold. There is no recovery path. ' +
+            'The sensitive profile (event 0.10, IMPACT 0.90) finds more events but gives many more false alarms: it is an exploratory setting.',
+      delivered: { event_threshold: 0.525, damage_threshold: 0.97, scratch_threshold: 0.97 },
+      rows: [
+        { k: 'event_threshold', label: 'Event threshold', short: 'event', dec: 3, sub: 'sniffer, first gate: lower = more candidates reach the autoencoders (0.525 nominal, 0.10 sensitive)' },
+        { k: 'damage_threshold', label: 'IMPACT threshold', short: 'IMPACT', dec: 3, sub: 'fusion IMPACT score needed (0.97 nominal, 0.90 sensitive)' },
+        { k: 'scratch_threshold', label: 'SCRATCH threshold', short: 'SCRATCH', dec: 3, sub: 'fusion SCRATCH score needed (0.97 in both profiles)' }
+      ],
+      presets: [
+        { id: 'pNom', label: 'Nominal (0.525 / 0.97 / 0.97)', title: 'All parameters back to the values the firmware was delivered with', cmds: ['P:DEFAULT'], msg: 'Restoring the nominal values…' },
+        { id: 'pSen', label: 'Sensitive (0.10 / 0.90 / 0.97)', title: 'Davide’s exploratory sensitive profile: more events, many more false alarms', cmds: ['P:DEFAULT', 'P:event_threshold=0.10', 'P:damage_threshold=0.90'], msg: 'Setting the sensitive profile…' }
+      ],
+      profiles: [
+        { name: 'delivered values (nominal profile)', v: { event_threshold: 0.525, damage_threshold: 0.97, scratch_threshold: 0.97 } },
+        { name: 'sensitive profile', v: { event_threshold: 0.10, damage_threshold: 0.90, scratch_threshold: 0.97 } }
+      ],
+      meters: [
+        { id: 'E', label: 'Event score', sub: 'sniffer, first gate', short: 'event', k: 'event_threshold', pick: function (c) { return c.pc; } },
+        { id: 'I', label: 'IMPACT score', sub: 'fusion', short: 'IMPACT', k: 'damage_threshold', pick: function (c) { return c.fu[1]; } },
+        { id: 'C', label: 'SCRATCH score', sub: 'fusion', short: 'SCRATCH', k: 'scratch_threshold', pick: function (c) { return c.fu[2]; } }
+      ],
+      mnote: 'The fusion bars stay empty for a candidate the sniffer rejects. An event also needs its IMPACT or SCRATCH score above its NONE score (shown in the events list).'
+    }
+  };
+
+  var $ = function (id) { return document.getElementById(id); };
+  var dec = new TextDecoder(), enc = new TextEncoder();
+  var rx = null, wq = Promise.resolve(), params = {}, pOrder = [], pBusy = 0, pMsg = '';
+  var dev = null, gen = 0, connected = false, wanted = false, lastRx = 0, restarts = 0;
+  var buf = '', hbuf = '', fwName = '', variant = '';
+  var tiles = {}, events = [], seq = 0, zcount = { FRONT: 0, REAR: 0, DRIVER_SIDE: 0, PASSENGER_SIDE: 0 }, ztimer = 0, recovered = 0;
+  var cands = [], candTotal = 0, best = {};
+
+  function two(n) { return (n < 10 ? '0' : '') + n; }
+  function clock(d) { return two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds()) + '.' + ('00' + d.getMilliseconds()).slice(-3); }
+  function num(x, n) { return isFinite(x) && x >= 0 ? x.toFixed(n) : ''; }
+  function side(z) { var r = $('rhd').checked; return z === 'DRIVER_SIDE' ? (r ? 'RIGHT' : 'LEFT') : z === 'PASSENGER_SIDE' ? (r ? 'LEFT' : 'RIGHT') : z; }
+  function pv(name) { return params[name] ? params[name].v : NaN; }
+  function V() { return VAR[variant] || null; }
+  function thr(k) { var v = pv(k), d = V() && V().delivered[k]; return isFinite(v) ? v : (d !== undefined ? d : NaN); }
+  function recOn() { var v = pv('strike_enabled'); return isFinite(v) ? v >= 0.5 : true; }
+  function el(tag, cls, txt) { var e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; }
+  function rowOf(k) { var r = V() ? V().rows.filter(function (x) { return x.k === k; })[0] : null; return r || null; }
+  function fmt(k, v) { var r = rowOf(k); return r && r.sw ? (v >= 0.5 ? 'on' : 'off') : r ? v.toFixed(r.dec) : String(+v.toFixed(4)); }
+  function snapThr() { var o = {}; THR_KEYS.forEach(function (k) { o[k] = pv(k); }); return o; }
+
+  function tile(c) {
+    if (tiles[c]) return tiles[c];
+    var t = el('div', 'tile'); t.style.setProperty('--c', COLORS[c] || '#8FA3B0');
+    var n = el('div', 'n', c), v = el('div', 'v', '0'), l = el('div', 'l');
+    t.appendChild(n); t.appendChild(v); t.appendChild(l); $('tiles').appendChild(t);
+    return (tiles[c] = { el: t, v: v, l: l, count: 0, timer: 0 });
+  }
+  ['IMPACT', 'SCRATCH'].forEach(tile);
+  function tileLabels() { if (variant === 'B') tiles.IMPACT.l.textContent = tiles.IMPACT.count ? 'of which recovered: ' + recovered : ''; }
+
+  function drawZones() {
+    $('lLEFT').textContent = $('rhd').checked ? 'PASSENGER SIDE' : 'DRIVER SIDE';
+    $('lRIGHT').textContent = $('rhd').checked ? 'DRIVER SIDE' : 'PASSENGER SIDE';
+    ZONES.forEach(function (z) { $('c' + side(z)).textContent = zcount[z]; });
+  }
+  function lightZone(z, low, prov) {
+    ['FRONT', 'REAR', 'LEFT', 'RIGHT'].forEach(function (k) { $('z' + k).setAttribute('class', 'zone'); });
+    clearTimeout(ztimer);
+    if (!z) return;
+    var e = $('z' + side(z));
+    e.setAttribute('class', 'zone lit' + (low ? ' low' : '') + (prov ? ' prov' : ''));
+    ztimer = setTimeout(function () { e.setAttribute('class', 'zone'); }, LIT_MS);
+  }
+
+  function setState(kind, text) {
+    $('dot').className = 'dot' + (kind ? ' ' + kind : '');
+    $('board').textContent = dev ? (dev.name || 'Board') : 'No board';
+    $('state').textContent = text;
+    $('disconnect').disabled = !dev;
+    thrUi();
+  }
+  function showFw() {
+    $('fw').textContent = fwName ? 'firmware ' + fwName + (V() ? '  ·  ' + V().name : '') : '';
+    var c = $('vchip');
+    c.textContent = V() ? V().name : variant === 'X' ? 'not an RC6 firmware' : 'version not known yet';
+    c.className = V() ? 'on' : '';
+  }
+
+  // ---- which RC6 version: firmware name first (HELLO / BOOT), otherwise the parameter list
+  function detect() {
+    var v;
+    if (fwName) v = /dmgr6ae/i.test(fwName) ? 'AE' : /dmgr6b/i.test(fwName) ? 'B' : 'X';
+    else if (pOrder.length) v = params.event_threshold ? 'AE' : params.scratch_threshold && params.strike_threshold ? 'B' : 'X';
+    else v = '';
+    if (v !== variant) { variant = v; build(); } else thrUi();
+    showFw();
+  }
+  function build() {
+    var W = V(), m = $('meters'), rows = $('rows'), pr = $('presets');
+    m.textContent = ''; rows.textContent = ''; pr.textContent = ''; best = {};
+    $('vinfo').textContent = W ? W.info : variant === 'X' ? 'This board does not run an RC6 damage firmware (dmgr6b-f or dmgr6ae-f). Use the page made for its version; the full parameter table below still works.' :
+      connected ? 'Waiting for the board to say which RC6 version it runs…' : 'Connect a board: the page reads which RC6 version it runs and shows its thresholds.';
+    $('vnote').textContent = W ? W.note : '';
+    $('mnote').textContent = W ? W.mnote : '';
+    $('thDet').textContent = W ? W.det : 'Detail';
+    if (!W) { thrUi(); return; }
+    W.meters.forEach(function (x) {
+      var d = el('div', 'm'); d.id = 'm_' + x.id;
+      var a = el('span', '', x.label + ' '); a.appendChild(el('small', '', '(' + x.sub + ')'));
+      var t = el('span', 't'), f = el('i'), b = el('b'); f.id = 'mf_' + x.id; b.id = 'mm_' + x.id; t.appendChild(f); t.appendChild(b);
+      var v = el('span', 'v', '—'); v.id = 'mv_' + x.id;
+      d.appendChild(a); d.appendChild(t); d.appendChild(v); m.appendChild(d);
+    });
+    W.rows.forEach(function (r) {
+      var d = el('div', 'row'), k = el('span', 'k', r.label); k.appendChild(el('small', '', r.sub)); d.appendChild(k);
+      if (r.sw) {
+        var lab = el('label', 'sw big'), cb = el('input'); cb.type = 'checkbox'; cb.id = 'r_' + r.k; cb.disabled = true;
+        var s = el('span', '', '—'); s.id = 'v_' + r.k; lab.appendChild(cb); lab.appendChild(document.createTextNode(' ')); lab.appendChild(s);
+        d.appendChild(lab); d.appendChild(el('span')); d.appendChild(el('span'));
+        cb.addEventListener('change', function () { ask(['P:' + r.k + '=' + (cb.checked ? 1 : 0)], 'Switching the ' + r.label.toLowerCase() + ' ' + (cb.checked ? 'on' : 'off') + '…'); });
+      } else {
+        var inp = el('input'); inp.type = 'range'; inp.id = 'r_' + r.k; inp.min = 0; inp.max = 1; inp.step = 0.005; inp.value = W.delivered[r.k]; inp.disabled = true; inp.setAttribute('aria-label', r.label);
+        var val = el('span', 'val'); val.id = 'v_' + r.k;
+        var btn = el('button', '', 'Apply'); btn.id = 's_' + r.k; btn.disabled = true;
+        d.appendChild(inp); d.appendChild(val); d.appendChild(btn);
+        inp.addEventListener('input', function () { thrUi(); });
+        btn.addEventListener('click', function () { ask(['P:' + r.k + '=' + parseFloat(inp.value).toFixed(r.dec)], 'Sending the new ' + r.label.toLowerCase() + '…'); });
+      }
+      rows.appendChild(d);
+    });
+    W.presets.forEach(function (p) {
+      var b = el('button', 'small', p.label); b.id = p.id; b.title = p.title; b.disabled = true;
+      b.addEventListener('click', function () { ask(p.cmds, p.msg); });
+      pr.appendChild(b);
+    });
+    syncInputs(); thrUi();
+  }
+
+  // ---- commands and hot parameters of the board (P?, P:<name>=<value>, P:DEFAULT)
+  function send(cmd) {   // commands may arrive in pieces: 20 bytes per write
+    var g = gen, data = enc.encode(cmd + '\n');
+    for (var i = 0; i < data.length; i += 20) (function (part) {
+      wq = wq.then(function () { if (g !== gen || !rx) throw new Error('not connected'); return rx.writeValueWithResponse ? rx.writeValueWithResponse(part) : rx.writeValue(part); });
+    })(data.slice(i, i + 20));
+    var r = wq; wq = wq.catch(function () { /* next command starts clean */ }); return r;
+  }
+  function profileName() {
+    var W = V(), hit = W.profiles.filter(function (p) {
+      return Object.keys(p.v).every(function (k) { return !params[k] || Math.abs(pv(k) - p.v[k]) < 1e-6; });
+    })[0];
+    return hit ? hit.name : 'CHANGED from the delivered values';
+  }
+  function thrUi(msg) {
+    var on = connected && !!rx, have = on && pOrder.length > 0, W = V();
+    if (msg !== undefined) pMsg = msg;
+    if (W) {
+      W.rows.forEach(function (r) {
+        var e = $('r_' + r.k); if (!e) return;
+        e.disabled = !have || !params[r.k];
+        if (r.sw) $('v_' + r.k).textContent = !isFinite(pv(r.k)) ? '—' : pv(r.k) >= 0.5 ? 'On' : 'Off';
+        else {
+          $('v_' + r.k).textContent = parseFloat(e.value).toFixed(r.dec);
+          $('s_' + r.k).disabled = !have || !!pBusy || !params[r.k] || !(Math.abs(parseFloat(e.value) - pv(r.k)) > 1e-9);
+        }
+      });
+      W.presets.forEach(function (p) { var b = $(p.id); if (b) b.disabled = !have || !!pBusy || (!!p.need && !params[p.need]); });
+    }
+    var t = $('thrnow');
+    if (pMsg) t.textContent = pMsg;
+    else if (!on) t.textContent = connected ? 'This board does not accept commands.' : 'Connect a board to read its thresholds.';
+    else if (!have) t.textContent = 'Reading the thresholds from the board…';
+    else if (!W) t.textContent = 'This board runs ' + (fwName || 'an unknown firmware') + ', not an RC6 damage firmware: only the full parameter table below applies.';
+    else t.textContent = 'On the board now: ' + W.rows.filter(function (r) { return params[r.k]; }).map(function (r) {
+        return r.short + ' ' + fmt(r.k, pv(r.k)); }).join('  ·  ') + '  ·  ' + profileName() + '.';
+    marks(); meters();
+  }
+  function ask(cmds, waitMsg) {
+    clearTimeout(pBusy);
+    pBusy = setTimeout(function () { pBusy = 0; thrUi('No answer from the board.'); }, 4000);
+    thrUi(waitMsg);
+    cmds.forEach(function (c) { send(c).catch(function () { clearTimeout(pBusy); pBusy = 0; thrUi('The command could not be sent.'); }); });
+  }
+  function pDone() { clearTimeout(pBusy); pBusy = 0; }
+  function syncInputs() {
+    var W = V(); if (!W) return;
+    W.rows.forEach(function (r) {
+      var p = params[r.k], e = $('r_' + r.k); if (!p || !e) return;
+      if (r.sw) { e.checked = p.v >= 0.5; return; }
+      if (isFinite(p.min) && isFinite(p.max) && p.max > p.min) { e.min = p.min; e.max = p.max; }
+      if (isFinite(p.step) && p.step > 0) e.step = p.step;
+      e.value = p.v;
+    });
+  }
+  function drawParams() {
+    var body = $('pbody'); body.textContent = '';
+    pOrder.forEach(function (name) {
+      var p = params[name], tr = document.createElement('tr');
+      function td(txt, r) { var d = el('td', r ? 'r' : ''); if (txt !== null) d.textContent = txt; tr.appendChild(d); return d; }
+      td(name); td(String(p.v), true); td(p.min + ' … ' + p.max, true);
+      var inp = el('input'); inp.type = 'number'; inp.min = p.min; inp.max = p.max; inp.step = p.step; inp.value = p.v; inp.setAttribute('aria-label', name);
+      td(null).appendChild(inp);
+      var b = el('button', 'small', 'Set');
+      b.addEventListener('click', function () { var v = parseFloat(inp.value); if (isFinite(v)) ask(['P:' + name + '=' + v], 'Sending ' + name + '…'); });
+      td(null).appendChild(b);
+      body.appendChild(tr);
+    });
+  }
+  // P,damage_threshold=0.74|0|1|0.005;...;scratch_threshold=0.62|0|1|0.005   |   P:OK,<name>=<v>   |   P:OK,DEFAULT   |   P:ERR,...
+  function onParam(line) {
+    var m;
+    if (/^P,/.test(line)) {
+      params = {}; pOrder = [];
+      line.slice(2).split(';').forEach(function (s) {
+        var q = /^([A-Za-z_0-9]+)=([-\d.eE+]+)\|([-\d.eE+]+)\|([-\d.eE+]+)\|([-\d.eE+]+)/.exec(s);
+        if (q) { params[q[1]] = { v: parseFloat(q[2]), min: parseFloat(q[3]), max: parseFloat(q[4]), step: parseFloat(q[5]) }; pOrder.push(q[1]); }
+      });
+      pDone(); detect(); syncInputs(); drawParams(); thrUi('');
+    } else if ((m = /^P:OK,([A-Za-z_0-9]+)=([-\d.eE+]+)/.exec(line))) {
+      if (params[m[1]]) params[m[1]].v = parseFloat(m[2]);
+      pDone(); syncInputs(); drawParams(); thrUi('');
+    } else if (/^P:OK,DEFAULT/.test(line)) { /* the P line that follows carries the values */ }
+    else if (/^P:ERR/.test(line)) { pDone(); syncInputs(); thrUi('The board refused the value (' + line + ').'); }
+  }
+
+  // ---- candidates: one CDM line each (CAND:1); the bars show the strongest of the last PEAK_MS
+  function marks() {
+    var W = V(); if (!W) return;
+    W.meters.forEach(function (x) {
+      var b = $('mm_' + x.id); if (!b) return;
+      var t = thr(x.k); b.style.left = (isFinite(t) ? Math.max(0, Math.min(1, t)) * 100 : 0).toFixed(1) + '%';
+      $('m_' + x.id).className = 'm' + (connected && x.off && x.off() ? ' off' : '');
+    });
+  }
+  function meters() {
+    var W = V(), v = $('verdict');
+    if (!W) { v.textContent = ''; if (connected && variant === 'X') $('candline').textContent = ''; return; }
+    var now = Date.now(), n = 0, acc = 0, top = {}, i, c;
+    for (i = cands.length - 1; i >= 0 && now - cands[i].at.getTime() <= PEAK_MS; i--) {
+      c = cands[i]; if (c.variant !== variant) continue;
+      n++; if (c.acc) acc++;
+      W.meters.forEach(function (x) { var y = x.pick(c); if (isFinite(y) && !(y <= top[x.id])) top[x.id] = y; });
+    }
+    W.meters.forEach(function (x) {
+      var y = top[x.id], t = thr(x.k), off = !!(x.off && x.off()), f = $('mf_' + x.id), o = $('mv_' + x.id);
+      if (!f) return;
+      f.style.width = (isFinite(y) ? Math.max(0, Math.min(1, y)) * 100 : 0).toFixed(1) + '%';
+      f.className = isFinite(y) && y >= t && !off ? 'over' : '';
+      o.textContent = ''; o.appendChild(el('strong', '', isFinite(y) ? y.toFixed(3) : '—'));
+      o.appendChild(document.createTextNode(off ? '  (path off)' : '  needs ' + fmt(x.k, t)));
+    });
+    function bests(src) {
+      return W.meters.filter(function (x) { return !(x.off && x.off()); }).map(function (x) {
+        return x.short + ' ' + (isFinite(src[x.id]) ? src[x.id].toFixed(3) : '—') + ' of ' + fmt(x.k, thr(x.k)); }).join(', ');
+    }
+    if (!connected) v.textContent = '';
+    else if (!$('cand').checked) v.textContent = 'Candidates are switched off: the bars stay empty.';
+    else if (!n) v.textContent = 'Nothing above the trigger level in the last 5 s.';
+    else if (acc) v.textContent = n + ' candidate' + (n > 1 ? 's' : '') + ', ' + acc + ' accepted: an event follows (or has just been reported).';
+    else v.textContent = n + ' candidate' + (n > 1 ? 's' : '') + ', none accepted: no event. Best ' + bests(top) + '.';
+    if (!connected && !candTotal) $('candline').textContent = 'Connect a board. The vertical mark on each bar is the threshold.';
+    else if ($('cand').checked) $('candline').textContent = 'Since reset: ' + candTotal + ' candidates  ·  best ' + W.meters.map(function (x) {
+        return x.short + ' ' + (isFinite(best[x.id]) ? best[x.id].toFixed(3) : '—'); }).join('  ·  ') + '.  The vertical mark on each bar is the threshold.';
+  }
+  function onCdm(p) {
+    function f(i) { var x = p.length > i ? parseFloat(p[i]) : NaN; return isFinite(x) && x >= 0 ? x : NaN; }   // -1 on the board = not computed
+    var c = { at: new Date(), t: p[1], pd: f(3), acc: p[4] === '1', cls: p[6], pi: f(9), psc: f(10), lat: f(13), pl: f(14), pc: f(15),
+              ps: f(17), rec: p[18] === '1', pe: f(19), tbI: f(20), tbS: f(21), mse: [f(22), f(23), f(24)], fu: [f(25), f(26), f(27)],
+              variant: variant, fw: fwName, thr: snapThr() };
+    cands.push(c); if (cands.length > MAX_CAND) cands.shift();
+    candTotal++;
+    if (V()) V().meters.forEach(function (x) { var y = x.pick(c); if (isFinite(y) && !(y <= best[x.id])) best[x.id] = y; });
+    $('ccsv').disabled = false;
+    meters();
+  }
+  // BST: totals kept by the board since power-on, one line every 10 s (and after STAT?)
+  function onBst(p) {
+    var b = variant === 'B';
+    $('boardline').textContent = 'Board totals since power-on: ' + p[2] + ' candidates  ·  ' + p[3] + ' accepted  ·  ' + p[4] + ' events' +
+      (b && p.length > 16 ? '  ·  recovered ' + p[16] : '') + '  ·  best damage score ' + p[12] + (b && p.length > 14 ? '  ·  best strike ' + p[14] : '') + '.';
+  }
+
+  function fuText(e) { return e.fu ? 'NONE ' + num(e.fu[0], 3) + ' · IMPACT ' + num(e.fu[1], 3) + ' · SCRATCH ' + num(e.fu[2], 3) : ''; }
+  function pathText(e) {
+    if (e.variant === 'B') return e.rec === 1 ? 'recovered' : e.rec === 0 ? 'historical' : e.epiMissing ? '?' : '…';
+    if (e.variant === 'AE') return e.fu ? fuText(e) : e.epiMissing ? '?' : '…';
+    return '';
+  }
+  function bars(box, list, win) {
+    list.forEach(function (it) {
+      var r = el('div', 'pb' + (it[0] === win ? ' win' : ''));
+      var t = el('span', 't'), f = el('i'); f.style.width = (isFinite(it[2]) ? Math.max(0, Math.min(100, it[2] * 100)) : 0).toFixed(1) + '%'; t.appendChild(f);
+      r.appendChild(el('span', '', it[1])); r.appendChild(t); r.appendChild(el('span', '', num(it[2], 2))); box.appendChild(r);
+    });
+  }
+  function showLast(e) {
+    $('lastcls').textContent = e.cls; $('lastcls').style.color = COLORS[e.cls] || '';
+    var z = $('lastzone'); z.textContent = '';
+    function badge(cls, txt) { z.appendChild(el('span', 'badge' + (cls ? ' ' + cls : ''), txt)); }
+    if (e.cls === 'IMPACT') {
+      z.appendChild(document.createTextNode(e.zone ? ZNAME[e.zone] || e.zone : e.zoneMissing ? 'Zone not received' : 'Zone: waiting…'));
+      if (e.zone && e.prov) badge('prov', 'provisional');
+      if (e.zone && e.low) badge('', 'low confidence');
+    } else z.appendChild(document.createTextNode('No zone for this class'));
+    if (e.rec === 1 && e.variant === 'B') badge('rec', 'recovered');
+    var how = e.variant === 'B' ? (e.rec === 1 ? 'recovery path' : e.rec === 0 ? 'historical path' : e.epiMissing ? 'path not received' : 'path: waiting…') :
+              e.variant === 'AE' ? (e.fu ? 'fusion ' + fuText(e) : e.epiMissing ? 'fusion scores not received' : 'fusion: waiting…') : '';
+    $('lastinfo').textContent = clock(e.at) + (how ? '  ·  ' + how : '') +
+      '  ·  type ' + num(e.pType, 2) + '  ·  damage ' + num(e.pDamage, 3) + (e.variant === 'B' && num(e.pStrike, 3) ? '  ·  strike ' + num(e.pStrike, 3) : '') +
+      (isFinite(e.lat) ? '  ·  delay ' + e.lat.toFixed(0) + ' ms' : '') + (e.muted ? '  ·  muted on the board' : '');
+    var box = $('probs'); box.textContent = '';
+    if (e.pz) bars(box, ZONES.map(function (k, i) { return [k, ZNAME[k], e.pz[i]]; }), e.zone);
+    if (e.fu) {
+      if (e.pz) box.appendChild(el('div', 'pbgap'));
+      bars(box, [['NONE', 'Fusion NONE', e.fu[0]], ['IMPACT', 'Fusion IMPACT', e.fu[1]], ['SCRATCH', 'Fusion SCRATCH', e.fu[2]]], e.cls);
+    }
+  }
+
+  function fillRow(e) {
+    var tr = e.tr; tr.textContent = '';
+    function td(txt, r) { var d = el('td', r ? 'r' : '', txt); tr.appendChild(d); return d; }
+    td(e.n, true); td(clock(e.at));
+    var c = td(''); var sq = el('span', 'sq'); sq.style.background = COLORS[e.cls] || '#8FA3B0';
+    c.appendChild(sq); c.appendChild(document.createTextNode(e.cls + (e.muted ? ' (muted)' : '')));
+    td(e.cls !== 'IMPACT' ? '—' : e.zone ? (ZNAME[e.zone] || e.zone) + (e.prov ? ' (provisional)' : '') + (e.low ? ' (low conf.)' : '') : e.zoneMissing ? 'not received' : '…');
+    td(e.zone ? num(e.pMax, 2) : '', true); td(num(e.pType, 4), true); td(num(e.pDamage, 4), true);
+    td(pathText(e) + (e.variant === 'B' && e.rec === 1 && num(e.pStrike, 3) ? ' (strike ' + num(e.pStrike, 3) + ')' : ''));
+    td(isFinite(e.lat) ? e.lat.toFixed(0) : '', true);
+  }
+  function refresh(e) { fillRow(e); if (events[events.length - 1] === e) showLast(e); }
+  function findEvt(t, test) {
+    for (var i = events.length - 1; i >= 0 && i >= events.length - 20; i--) if (events[i].t === t && test(events[i])) return events[i];
+    return null;
+  }
+
+  // EVT,<CLASS>,<t_s>,<p_type>,<p_damage>,<latency_ms>,-1,BMWD,<CLASS>   (MUTED,... = same event, muted on the board)
+  function onEvt(p, muted) {
+    var cls = p[1]; if (!cls) return;
+    var now = new Date(), t = tile(cls);
+    var e = { n: ++seq, at: now, cls: cls, t: p[2], pType: parseFloat(p[3]), pDamage: parseFloat(p[4]), lat: parseFloat(p[5]), muted: muted,
+              zone: '', low: false, prov: false, pz: null, pMax: NaN, margin: NaN, zoneMissing: false, rec: null, pEvent: NaN, pStrike: NaN, nCand: '', epiMissing: false,
+              mse: null, fu: null, variant: variant, fw: fwName, thr: snapThr(), board: dev ? (dev.name || '') : '', tr: document.createElement('tr') };
+    t.count++; t.v.textContent = t.count; if (cls !== 'IMPACT' || variant !== 'B') t.l.textContent = clock(now).slice(0, 8) + '  ·  score ' + num(e.pType, 2);
+    t.el.classList.add('lit'); clearTimeout(t.timer); t.timer = setTimeout(function () { t.el.classList.remove('lit'); }, LIT_MS);
+    events.push(e); fillRow(e); tileLabels();
+    var log = $('log'); log.insertBefore(e.tr, log.firstChild);
+    while (log.children.length > MAX_ROWS) log.removeChild(log.lastChild);
+    $('empty').style.display = 'none'; $('csv').disabled = false;
+    if (cls !== 'IMPACT') lightZone('', false, false);
+    setTimeout(function () {
+      var ch = false;
+      if (cls === 'IMPACT' && !e.zone) { e.zoneMissing = true; ch = true; }
+      if (e.rec === null) { e.epiMissing = true; ch = true; }
+      if (ch) refresh(e);
+    }, WAIT_MS);
+    showLast(e);
+  }
+  // LOC,<t_s>,<ZONE>,<p_front>,<p_rear>,<p_driver>,<p_passenger>,<p_max>,<margin>,<low_confidence>,<muted>,<provisional>
+  function onLoc(p) {
+    var e = findEvt(p[1], function (x) { return x.cls === 'IMPACT' && !x.zone; });
+    if (!e || ZONES.indexOf(p[2]) < 0) return;
+    e.zone = p[2]; e.pz = [parseFloat(p[3]), parseFloat(p[4]), parseFloat(p[5]), parseFloat(p[6])];
+    e.pMax = parseFloat(p[7]); e.margin = parseFloat(p[8]); e.low = p[9] === '1'; e.prov = p[11] === '1'; e.zoneMissing = false;
+    zcount[e.zone]++; drawZones(); fillRow(e);
+    if (events[events.length - 1] === e) { lightZone(e.zone, e.low, e.prov); showLast(e); }
+  }
+  // EPI,<t_s>,<class>,<p_ep_impact>,<p_ep_scratch>,<candidates>,...,<recovered>,<p_event>,<p_strike>,...[,<ae_mse x3>,<fusion x3>]
+  function onEpi(p) {
+    var e = findEvt(p[1], function (x) { return x.rec === null; });
+    if (!e) return;
+    e.nCand = p[5]; e.rec = p.length > 9 ? (p[9] === '1' ? 1 : 0) : 0; e.epiMissing = false;
+    e.pEvent = p.length > 10 ? parseFloat(p[10]) : NaN; e.pStrike = p.length > 11 ? parseFloat(p[11]) : NaN;
+    if (p.length >= 21) { e.mse = [15, 16, 17].map(function (i) { return parseFloat(p[i]); }); e.fu = [18, 19, 20].map(function (i) { return parseFloat(p[i]); }); }
+    if (e.rec === 1 && e.variant === 'B') { recovered++; tileLabels(); }
+    refresh(e);
+  }
+  function onLine(raw) {
+    var line = raw.replace(/[\0\r]/g, '').trim(), p = line.split(',');
+    if (p[0] === 'EVT' && p.length >= 6) onEvt(p, false);
+    else if (p[0] === 'MUTED' && p.length >= 6) onEvt(p, true);
+    else if (p[0] === 'LOC' && p.length >= 10) onLoc(p);
+    else if (p[0] === 'EPI' && p.length >= 6) onEpi(p);
+    else if (p[0] === 'CDM' && p.length >= 16) onCdm(p);
+    else if (p[0] === 'BST' && p.length >= 13) onBst(p);
+    else if ((p[0] === 'BOOT' || p[0] === 'BOOTINFO') && p[2]) { fwName = p[2]; detect(); }
+    else if (p[0] === 'P' || /^P:/.test(p[0])) onParam(line);
+  }
+  function onText(g, chunk) {
+    if (g !== gen) return;
+    lastRx = Date.now();
+    var parts = (buf + chunk).split('\n'); buf = parts.pop().slice(-1500);
+    parts.forEach(onLine);
+  }
+  function onHello(g, chunk) {
+    if (g !== gen) return;
+    var s = (hbuf + chunk).replace(/[\0\r]/g, ''); hbuf = '';
+    s.split('\n').forEach(function (l) { var p = l.trim().split(','); if (p[0] === 'HELLO' && p[2]) { fwName = p[2]; detect(); } });
+  }
+
+  function connect() {
+    if (!dev) return;
+    var g = ++gen;
+    connected = false; buf = ''; rx = null; params = {}; pOrder = []; clearTimeout(pBusy); pBusy = 0; pMsg = ''; wq = Promise.resolve();
+    setState('wait', 'Connecting…');
+    dev.gatt.connect().then(function (server) {
+      if (g !== gen) return null;
+      return server.getPrimaryService(NUS).then(function (svc) {
+        return Promise.all([svc.getCharacteristic(TEXT).catch(function () { return null; }), svc.getCharacteristic(TX).catch(function () { return null; }),
+                            svc.getCharacteristic(RX).catch(function () { return null; })]);
+      }, function (e) { e.noService = true; throw e; });
+    }).then(function (ch) {
+      if (!ch || g !== gen) return null;
+      if (!ch[0]) { var e = new Error('no text'); e.noText = true; throw e; }
+      rx = ch[2];
+      ch[0].addEventListener('characteristicvaluechanged', function (ev) {
+        var v = ev.target.value; onText(g, dec.decode(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)));
+      });
+      if (ch[1]) ch[1].addEventListener('characteristicvaluechanged', function (ev) {
+        var v = ev.target.value; onHello(g, dec.decode(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)));
+      });
+      return ch[0].startNotifications().then(function () { return ch[1] ? ch[1].startNotifications().catch(function () { /* nothing */ }) : null; }).then(function () { return true; });
+    }).then(function (ok) {
+      if (!ok || g !== gen) return;
+      connected = true; lastRx = Date.now();
+      setState('ok', 'Connected, listening for events.' + (restarts ? '  Link restarted ' + restarts + (restarts > 1 ? ' times.' : ' time.') : ''));
+      if (!V() && variant !== 'X') build();
+      if (rx) [$('cand').checked ? 'CAND:1' : 'CAND:0', 'P?', 'STAT?'].forEach(function (c) { send(c).catch(function () { /* nothing */ }); });
+      else setState('bad', 'Connected, but this board does not accept commands.');
+      meters();
+    }).catch(function (e) {
+      if (g !== gen) return;
+      connected = false;
+      if (e && e.noText) { setState('bad', 'This board has no text channel: its firmware cannot be used with this page.'); return; }
+      setState('bad', e && e.noService ? 'This device does not have the VMS event service. Retrying…' : 'Board not reachable. Retrying…');
+      retry(g);
+    });
+  }
+  function retry(g) { setTimeout(function () { if (g === gen && wanted && dev && !connected) connect(); }, RETRY_MS); }
+  function onDisconnected() {
+    connected = false; rx = null; pMsg = '';
+    if (!wanted) return;
+    setState('wait', 'Connection lost at ' + clock(new Date()) + '. Reconnecting…');
+    retry(gen);
+  }
+  // the board writes a status line every 10 s: a long silence on an open link means its sending has stopped -> start the link again
+  setInterval(function () {
+    var a = $('age');
+    if (!connected) { a.textContent = ''; a.className = ''; }
+    else { var s = Math.round((Date.now() - lastRx) / 1000); a.textContent = 'last data ' + s + ' s ago'; a.className = s > 15 ? 'late' : ''; }
+    meters();
+    if (!connected || !wanted || !dev || Date.now() - lastRx < SILENT_MS) return;
+    restarts++; connected = false; rx = null;
+    setState('wait', 'No data from the board for ' + Math.round(SILENT_MS / 1000) + ' s. Restarting the link…');
+    var g = ++gen;
+    try { dev.gatt.disconnect(); } catch (e) { /* nothing */ }
+    setTimeout(function () { if (g === gen && wanted && dev) connect(); }, RETRY_MS);
+  }, 1000);
+
+  $('connect').addEventListener('click', function () {
+    navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'Vms' }], optionalServices: [NUS] }).then(function (d) {
+      if (dev && dev !== d) { wanted = false; gen++; try { dev.gatt.disconnect(); } catch (e) { /* nothing */ } }
+      if (dev !== d) {
+        dev = d; restarts = 0; fwName = ''; params = {}; pOrder = []; detect();
+        dev.addEventListener('gattserverdisconnected', function () { if (dev === d && connected) onDisconnected(); });
+      }
+      wanted = true;
+      connect();
+    }).catch(function (e) {
+      if (e && e.name === 'NotFoundError') return;   // dialog closed without choosing
+      setState(dev && connected ? 'ok' : 'bad', 'Could not open the Bluetooth dialog: ' + (e && e.message ? e.message : e));
+    });
+  });
+  $('disconnect').addEventListener('click', function () {
+    var d = dev, was = connected && !!rx;
+    function close() {
+      wanted = false; gen++;
+      try { if (d && d.gatt.connected) d.gatt.disconnect(); } catch (e) { /* nothing */ }
+      connected = false; dev = null; rx = null; params = {}; pOrder = []; $('boardline').textContent = ''; drawParams();
+      setState('', 'Disconnected. Press “Connect board” to connect again.');
+      showFw(); $('fw').textContent = '';
+    }
+    wanted = false;
+    if (was) { var done = false, once = function () { if (!done) { done = true; close(); } }; send('CAND:0').then(once, once); setTimeout(once, 1500); }   // leave the board quiet
+    else close();
+  });
+  $('rhd').addEventListener('change', function () { drawZones(); lightZone('', false, false); });
+  $('cand').addEventListener('change', function () {
+    if (connected && rx) send($('cand').checked ? 'CAND:1' : 'CAND:0').catch(function () { /* nothing */ });
+    if (!$('cand').checked) $('candline').textContent = 'Candidates are off. The board totals below still update every 10 s.';
+    meters();
+  });
+
+  $('reset').addEventListener('click', function () {
+    if ((events.length || cands.length) && !confirm('Reset the counters and clear the event and candidate lists?')) return;
+    events = []; seq = 0; recovered = 0; cands = []; candTotal = 0; best = {};
+    ZONES.forEach(function (z) { zcount[z] = 0; }); drawZones(); lightZone('', false, false);
+    Object.keys(tiles).forEach(function (c) {
+      var t = tiles[c]; t.count = 0; t.v.textContent = '0'; t.l.textContent = ''; t.el.classList.remove('lit'); clearTimeout(t.timer);
+    });
+    $('log').textContent = ''; $('empty').style.display = ''; $('csv').disabled = true; $('ccsv').disabled = true;
+    $('lastcls').textContent = '—'; $('lastcls').style.color = ''; $('lastzone').textContent = ''; $('lastinfo').textContent = 'No events yet.'; $('probs').textContent = '';
+    meters();
+  });
+
+  function stamp(d) { return d.getFullYear() + two(d.getMonth() + 1) + two(d.getDate()) + '_' + two(d.getHours()) + two(d.getMinutes()) + two(d.getSeconds()); }
+  function day(d) { return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()); }
+  function save(rows, name) {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([rows.join('\r\n') + '\r\n'], { type: 'text/csv' }));
+    a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+  }
+  function raw(x, n) { return isFinite(x) && x >= 0 ? x.toFixed(n) : ''; }   // -1 on the board = not computed
+  function rawg(x) { return isFinite(x) && x >= 0 ? String(+x.toPrecision(6)) : ''; }
+  function thrCols(o) { return THR_KEYS.map(function (k) { return isFinite(o[k]) ? String(+o[k].toFixed(4)) : ''; }); }
+  function vname(v) { return VAR[v] ? VAR[v].name : v === 'X' ? 'not RC6' : ''; }
+  function fileTag() { var w = V(); return w ? w.file : 'rc6'; }
+  $('csv').addEventListener('click', function () {
+    var rows = ['n,date,time,firmware,version,class,path,zone,zone_provisional,zone_low_confidence,p_front,p_rear,p_driver_side,p_passenger_side,zone_score,zone_margin,' +
+                'type_score,damage_score,strike_score,event_score,fusion_none,fusion_impact,fusion_scratch,ae_mse_none,ae_mse_impact,ae_mse_scratch,episode_candidates,' +
+                'delay_ms,board_time_s,muted,' + THR_KEYS.join(',') + ',board'];
+    events.forEach(function (e) {
+      var d = e.at, z = e.pz || ['', '', '', ''], fu = e.fu || [NaN, NaN, NaN], ms = e.mse || [NaN, NaN, NaN];
+      rows.push([e.n, day(d), clock(d), e.fw, vname(e.variant), e.cls,
+                 e.variant === 'B' ? (e.rec === 1 ? 'recovered' : e.rec === 0 ? 'historical' : '') : e.variant === 'AE' ? 'fusion' : '',
+                 e.zone, e.zone ? (e.prov ? 1 : 0) : '', e.zone ? (e.low ? 1 : 0) : '',
+                 z[0], z[1], z[2], z[3], raw(e.pMax, 4), raw(e.margin, 4), raw(e.pType, 4), raw(e.pDamage, 4), raw(e.pStrike, 4), raw(e.pEvent, 4),
+                 raw(fu[0], 4), raw(fu[1], 4), raw(fu[2], 4), rawg(ms[0]), rawg(ms[1]), rawg(ms[2]), e.nCand,
+                 isFinite(e.lat) ? e.lat.toFixed(0) : '', e.t, e.muted ? 1 : 0].concat(thrCols(e.thr), [e.board]).join(','));
+    });
+    save(rows, 'vms_' + fileTag() + '_events_' + stamp(new Date()) + '.csv');
+  });
+  $('ccsv').addEventListener('click', function () {
+    var rows = ['date,time,firmware,version,board_time_s,damage_score,accepted,recovered,class,type_like,p_type_base_impact,p_type_base_scratch,strike_score,event_score,' +
+                'sniffer_or_context_score,p_local,fusion_none,fusion_impact,fusion_scratch,ae_mse_none,ae_mse_impact,ae_mse_scratch,delay_ms,' + THR_KEYS.join(',')];
+    cands.forEach(function (c) {
+      rows.push([day(c.at), clock(c.at), c.fw, vname(c.variant), c.t, raw(c.pd, 4), c.acc ? 1 : 0, c.rec ? 1 : 0, c.cls,
+                 isFinite(c.tbI) || isFinite(c.tbS) ? (c.tbS > c.tbI ? 'scratch' : 'impact') : '', raw(c.tbI, 4), raw(c.tbS, 4), raw(c.ps, 4), raw(c.pe, 4),
+                 raw(c.pc, 4), raw(c.pl, 4), raw(c.fu[0], 4), raw(c.fu[1], 4), raw(c.fu[2], 4), rawg(c.mse[0]), rawg(c.mse[1]), rawg(c.mse[2]),
+                 isFinite(c.lat) ? c.lat.toFixed(0) : ''].concat(thrCols(c.thr)).join(','));
+    });
+    save(rows, 'vms_' + fileTag() + '_candidates_' + stamp(new Date()) + '.csv');
+  });
+
+  window.addEventListener('beforeunload', function (e) { if (events.length) { e.preventDefault(); e.returnValue = ''; } });
+  drawZones(); build(); showFw();
+  if (!navigator.bluetooth) { $('nobt').style.display = 'block'; $('connect').disabled = true; setState('bad', 'Bluetooth is not available in this browser.'); }
+})();
+</script>
+</body>
+</html>
