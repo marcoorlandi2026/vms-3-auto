@@ -163,16 +163,16 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
 /* 30/12: zona del colpo (6.6-dir3cf) sotto i box, tabella del confronto colpo per colpo */
 .zone{flex:0 0 44%;min-height:0;display:flex;gap:10px;align-items:stretch;border-top:1px solid #1e3050;margin-top:4px;padding-top:5px;overflow:hidden}
 .zone svg{height:100%;width:auto;flex:none;display:block}
-.zone .pn{fill:#1a2a40;stroke:var(--card);stroke-width:3}
+.zone .pn{fill:#2a4466;stroke:var(--card);stroke-width:3}
 .zone .pn.win{stroke:#e6eef8;stroke-width:7}
 .zone .pn.two{stroke:#e6eef8;stroke-width:3}
 .zone .pn.nv{stroke-dasharray:8 6;stroke:#8aaac8}
 @media (prefers-reduced-motion:no-preference){.zone .pn.flash{animation:zfl .5s ease-in-out 4}}
 @keyframes zfl{50%{stroke-width:14}}
-.zone .cab{fill:var(--card);stroke:#2d4466;stroke-width:3}
-.zone .wheel{fill:#4a6080}
+.zone .cab{fill:var(--card);stroke:#6688b4;stroke-width:4}
+.zone .wheel{fill:#8aa3c2}
 .zone .pv{font-size:34px;font-weight:800;fill:#e6eef8;text-anchor:middle;pointer-events:none;paint-order:stroke;stroke:var(--card);stroke-width:6px;stroke-linejoin:round}
-.zone .hint{font-size:26px;font-weight:700;fill:#8aaac8;text-anchor:middle;pointer-events:none}
+.zone .hint{font-size:31px;font-weight:700;fill:#b4cbe4;text-anchor:middle;pointer-events:none}
 .ztxt{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;overflow:hidden}
 .zcls{font-size:13px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .zname{font-size:clamp(17px,3.2vmin,30px);font-weight:800;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:2px}
@@ -195,7 +195,10 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
 .cmp .sq{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
 .cmp td.ok{color:#2DC653;font-weight:700} .cmp td.df{color:#f5c400;font-weight:700} .cmp td.one{color:var(--mut)}
 /* schermo verticale (telefono): due riquadri uno sopra l'altro, piu' spazio ai box */
-@media (max-aspect-ratio:1/1){.zone{flex-basis:40%}.cmp{max-height:24vh}.cmp table{font-size:12px}.cmp th,.cmp td{padding:2px 5px}}
+/* riquadri uno sopra l'altro: quello con la zona prende piu' spazio, l'auto piu' di meta' del riquadro */
+.card.hasz{flex:2}
+@media (min-width:900px) and (min-aspect-ratio:4/3){.card.hasz{flex:1}}
+@media (max-aspect-ratio:1/1){.zone{flex:0 1 58%}.card.hasz .rows{min-height:clamp(160px,34vmin,230px)}.cmp{max-height:16vh}.cmp table{font-size:12px}.cmp th,.cmp td{padding:2px 5px}}
 </style>
 </head>
 <body>
@@ -1556,10 +1559,10 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
   function zmain(z) { return !z ? -1 : z.a[2].zone ? 2 : z.a[1].zone ? 1 : z.a[0].zone ? 0 : -1; }   // tutti i sensori, se c'e'
   function zael(k) { return k === 0 ? 'zaF' : k === 1 ? 'zaB' : ((k === 2) !== rhd) ? 'zaL' : 'zaR'; }
   function zpel(i) { var m = /^(.*)_(D|P)$/.exec(PIDS[i]); return 'zp' + (!m ? PIDS[i] : m[1] + '_' + (((m[2] === 'D') !== rhd) ? 'L' : 'R')); }
-  function zshade(v) { return v > 0 ? 'color-mix(in srgb, #3b9eff ' + Math.round(Math.max(0, Math.min(1, v)) * 100) + '%, #1a2a40)' : ''; }
+  function zshade(v) { return v > 0 ? 'color-mix(in srgb, #3b9eff ' + Math.round(Math.max(0, Math.min(1, v)) * 100) + '%, #2a4466)' : ''; }
 
-  var ZSVG = '<svg viewBox="0 0 320 524" role="img">' +
-    '<text id="zhF" class="hint" x="160" y="16"></text>' +
+  var ZSVG = '<svg viewBox="0 -18 320 550" role="img">' +
+    '<text id="zhF" class="hint" x="160" y="12"></text>' +
     '<rect class="wheel" x="36" y="92" width="13" height="50" rx="3"/><rect class="wheel" x="271" y="92" width="13" height="50" rx="3"/>' +
     '<rect class="wheel" x="36" y="376" width="13" height="50" rx="3"/><rect class="wheel" x="271" y="376" width="13" height="50" rx="3"/>' +
     '<rect class="cab" x="116" y="168" width="88" height="186" rx="8"/>' +
@@ -1582,6 +1585,7 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
 
   function zoneBuild(s, card) {
     var box = el('div', 'zone'), txt = el('div', 'ztxt');
+    card.classList.add('hasz');   // riquadro con la zona: piu' alto sul telefono
     box.innerHTML = ZSVG;
     s.zone = { box: box, svg: box.firstChild, g4: box.querySelector('#zg4'), g12: box.querySelector('#zg12'),
       cls: el('div', 'zcls'), name: el('div', 'zname', '—'), bars: el('div', ''), oth: el('div', 'zoth') };
