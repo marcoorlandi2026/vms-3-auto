@@ -10,7 +10,8 @@
      SCRATCH manda la zona del colpo sul canale testo:
        DIR,<t_picco>,<IMPACT|SCRATCH>,<p_max>,<BMW|KIA>,<picco_mg>,<zona ACC>,<4 p>,<zona MIC>,<4 p>,<zona tutti>,<4 p>
        PNL,<t_picco>,<classe>,<p_max>,<BMW|KIA>,<picco_mg>,<12 p ACC>,<12 p MIC>,<12 p tutti>   (con dir_mode=1)
-     Zona sotto i box della 6.6-dir3cf (auto vista dall'alto, 4 zone o 12 pannelli), tabella del confronto colpo per colpo
+     Zona sotto i box della 6.6-dir3cf (auto vista dall'alto, 4 zone o 12 pannelli), tabella del confronto colpo per colpo,
+     soglie «solo colpi forti» sugli IMPACT della 6.6-dir3cf (picco ACC dalla riga DIR, RMS dei microfoni dalla riga F66)
      (eventi delle due schede arrivati entro 2 s = stesso colpo), CSV degli eventi e CSV del confronto, soglie della zona.
      Generata con tools/vms_ferrari_dir_web/crea_ferrari_dir.py dalla pagina «Boards» qui sotto. -->
 <!-- VMS «Boards» (08/12/2026): pagina generica, da 1 a 3 schede IC6A, nome del riquadro = versione letta dalla scheda;
@@ -195,6 +196,16 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
 .cmp .sq{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
 .cmp td.ok{color:#2DC653;font-weight:700} .cmp td.df{color:#f5c400;font-weight:700} .cmp td.one{color:var(--mut)}
 /* schermo verticale (telefono): due riquadri uno sopra l'altro, piu' spazio ai box */
+/* 30/12 sera: soglie «solo colpi forti» */
+.zflt{font-size:12px;color:#ffb347;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.zflt[hidden]{display:none}
+.fsl{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;padding:8px 0;border-top:1px solid #1e3050}
+.fsl:first-of-type{border-top:0}
+.fsl .tl{flex:1 1 auto;min-width:0;font-size:15px;font-weight:700}
+.fsl output{flex:0 0 auto;font-size:15px;font-weight:700;font-variant-numeric:tabular-nums;color:#ffb347}
+.fsl input[type=range]{flex:1 1 100%;accent-color:#1C7ED6;height:30px;margin:0}
+.fbtn{background:#1a3560;color:var(--txt);border:1.5px solid #2d5096;border-radius:8px;font-size:14px;height:36px;padding:0 12px;font-family:inherit;cursor:pointer}
+.cmp td.wk{color:var(--mut)}
 /* riquadri uno sopra l'altro: quello con la zona prende piu' spazio, l'auto piu' di meta' del riquadro */
 .card.hasz{flex:2}
 @media (min-width:900px) and (min-aspect-ratio:4/3){.card.hasz{flex:1}}
@@ -243,6 +254,15 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
     <label class="setopt" style="margin-top:8px"><input type="radio" name="zdet" id="zPanels" value="panels"> <span id="zPanelsLbl"></span></label>
     <label class="setopt" style="margin-top:12px"><input type="checkbox" id="zRhd"> <span id="zRhdLbl"></span></label>
     <p class="setnote" id="zNote"></p>
+  </div>
+  <div class="setcard">
+    <h3 id="fTitle"></h3>
+    <div class="fsl"><span class="tl" id="fMgLbl"></span><output id="fMgV"></output><input type="range" id="fMg" min="0" max="300" step="5"></div>
+    <div class="fsl"><span class="tl" id="fAirLbl"></span><output id="fAirV"></output><input type="range" id="fAir" min="-60" max="-10" step="1"></div>
+    <div class="fsl"><span class="tl" id="fVibLbl"></span><output id="fVibV"></output><input type="range" id="fVib" min="-60" max="-10" step="1"></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="fbtn" id="fSugg"></button><button type="button" class="fbtn" id="fOff"></button></div>
+    <p class="setnote" id="fNote"></p>
+    <p class="setnote" id="fData"></p>
   </div>
   <div class="setcard">
     <h3 id="pairTitle"></h3>
@@ -583,7 +603,7 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
   function save() {
     try {
       localStorage.setItem(STORE, JSON.stringify({
-        lang: LANGS[lang][0], merge: merge, show: show, gap_s: gapS, zdet: zdet, rhd: rhd, cmp: cmpOn, pair_s: pairS,
+        lang: LANGS[lang][0], merge: merge, show: show, gap_s: gapS, zdet: zdet, rhd: rhd, cmp: cmpOn, pair_s: pairS, f_mg: fMg, f_air: fAir, f_vib: fVib,
         chan: chan, mq_url: mq.url, mq_user: mq.user, mq_pass: mq.pass,
         slots: slots.map(function (s) { return { car: s.car, id: s.devId, name: s.devName, mq: s.mqName }; })
       }));
@@ -619,7 +639,7 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
       verAt: 0, textOn: false, parAt: 0, parThen: null, parSending: false, params: null, muteHeld: false, muteTail: 0, muteSent: 0,
       redir: i === REDIR_SLOT, dmgView: DMG_ALL || i === DMG_SLOT, dmgSplit: DMG_SPLIT && (DMG_ALL || i === DMG_SLOT), lastEvAt: 0,
       pend: [], evtq: [], rtpend: [], rtq: [], testLabel: '', testAt: 0, zpend: [], zq: [], zrecent: [], zlast: null, zone: null,
-      lastRx: 0, restarts: 0,
+      lastRx: 0, restarts: 0, spend: [], sq: [], weak: 0, weakLast: '', featOn: false,
       stateKey: sv.id ? 'st.repick' : 'st.choose', stateArgs: null,
       count: CLASSES.map(function () { return 0; }), litUntil: CLASSES.map(function () { return 0; }),
       lastAt: CLASSES.map(function () { return 0; }), last: CLASSES.map(function () { return ''; }), tiles: [], mode: ''
@@ -882,7 +902,7 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
     }
     s.dev = null; s.rx = null; s.tx = null; s.tc = null; s.connected = false; s.calAt = 0; s.calHeard = false;
     s.verAt = 0; s.textOn = false; s.parAt = 0; s.parThen = null; s.parSending = false; s.params = null;
-    s.pend = []; s.evtq = []; s.rtpend = []; s.rtq = []; s.testLabel = ''; s.textBuf = ''; s.zpend = []; s.zq = [];
+    s.pend = []; s.evtq = []; s.rtpend = []; s.rtq = []; s.testLabel = ''; s.textBuf = ''; s.zpend = []; s.zq = []; s.sq = []; s.featOn = false;
   }
 
   function retry(s, gen) {
@@ -953,13 +973,20 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
     var muted = s.muteHeld || muteLeft(s) > 0;
     var ev = { p: p, at: new Date() };
     if (muted) { zoneWait(s, ev, logEvent(s, ev, 'muto'), true); return; }   // muto: l'evento non si conta e non si mostra (ma resta nel CSV, segnato)
+    if (strongHold(s, ev)) return;   // 30/12 sera: IMPACT della 6.6-dir3cf in attesa della misura di forza (soglie «solo colpi forti»)
+    evGo(s, ev);
+  }
+  // evento da contare e mostrare (subito, o quando la sua misura di forza supera le soglie)
+  function evGo(s, ev) {
+    var p = ev.p;
     // 03/12: tempo di rispetto tra eventi (ingranaggio): prima di gapS secondi dall'ultimo evento contato di questa scheda
     // (qualsiasi classe) l'evento non si conta e non si mostra; resta nel CSV, segnato
-    var nowMs = Date.now();
+    var nowMs = ev.at.getTime();   // 30/12: istante di arrivo (l'IMPACT puo' aver aspettato la misura di forza)
     if (gapS > 0 && s.lastEvAt && nowMs - s.lastEvAt < gapS * 1000) { ignoreEvent(s, ev, nowMs - s.lastEvAt); return; }
     s.lastEvAt = nowMs;
     if (s.dmgSplit && p[2] === 'IMPACT') { impactArrived(s, ev); return; }
-    var row = logEvent(s, ev, '');
+    var row = logEvent(s, ev, ev.fnote || '');
+    if (ev.fm) strongRow(row, ev);
     var k = -1;
     for (var i = 0; i < CLASSES.length; i++) if (CLASSES[i].wire === p[2] && !CLASSES[i].dmg) { k = i; break; }
     if (k < 0) { s.unknown = s.unknown || {}; s.unknown[p[2]] = (s.unknown[p[2]] || 0) + 1; render(s); return; }
@@ -1075,7 +1102,7 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
   function logEvent(s, ev, note) {
     var d = ev.at, p = ev.p;
     var row = [d.toISOString(), hms(d) + '.' + String(d.getMilliseconds() + 1000).slice(1),
-      s.car, (chan === 'mqtt' ? s.mqName : s.devName) || '', s.version || '', p[1] || '', p[2] || '', p.length >= 4 ? p[3] : '', ev.label || '', ev.pdmg || '', ev.route || '', note || '', '', '', '', '', '', '', '', '', '', ''];
+      s.car, (chan === 'mqtt' ? s.mqName : s.devName) || '', s.version || '', p[1] || '', p[2] || '', p.length >= 4 ? p[3] : '', ev.label || '', ev.pdmg || '', ev.route || '', note || '', '', '', '', '', '', '', '', '', '', '', '', ''];
     evlog.push(row);
     logButtons();
     return row;
@@ -1089,7 +1116,7 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
     if (!evlog.length) { toast(T('log.empty')); return; }
     // in ordine di arrivo (gli IMPACT della 6.5 entrano nell'elenco quando arriva l'etichetta)
     var byTime = evlog.slice().sort(function (a, b) { return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0; });
-    var rows = [['utc', 'ora', 'riquadro', 'scheda', 'firmware', 'n', 'classe', 'p', 'etichetta', 'p_danno', 'strada', 'nota', 'colpo', 'zona', 'p_zona', 'sensori_zona', 'zona_acc', 'zona_mic', 'pannello', 'p_pannello', 'auto_zona', 'picco_mg']].concat(byTime);
+    var rows = [['utc', 'ora', 'riquadro', 'scheda', 'firmware', 'n', 'classe', 'p', 'etichetta', 'p_danno', 'strada', 'nota', 'colpo', 'zona', 'p_zona', 'sensori_zona', 'zona_acc', 'zona_mic', 'pannello', 'p_pannello', 'auto_zona', 'picco_mg', 'rms_air_dbfs', 'rms_vib_dbfs']].concat(byTime);
     var blob = new Blob(['\ufeff' + rows.map(function (r) { return r.map(csvCell).join(','); }).join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' });
     var d = new Date(), a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -1136,6 +1163,7 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
       var line = raw.replace(/[\0\r]/g, '').trim();
       dgLine(s, line);
       if (line.indexOf('DIR,') === 0) zoneLine(s, line); else if (line.indexOf('PNL,') === 0) panelLine(s, line);   // 30/12
+      else if (line.indexOf('F66,') === 0) f66Line(s, line);   // 30/12 sera: RMS dei microfoni per le soglie dei colpi forti
       if (s.dmgView && line.indexOf('EVT,') === 0) gotEvt(s, line);
       if (s.calAt && line.indexOf('CAL:END') === 0) calDone(s, true);
       if (s.parAt && line.indexOf('P,') === 0) gotParams(s, line);
@@ -1511,9 +1539,9 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
     'pair.title': ['Confronto colpo per colpo', 'Strike-by-strike comparison', '타격별 비교'],
     'pair.show': ['Mostra la tabella del confronto sotto i riquadri', 'Show the comparison table under the panels', '패널 아래에 비교 표 표시'],
     'pair.lbl': ['Stesso colpo se i due eventi arrivano entro (s)', 'Same strike if the two events arrive within (s)', '두 이벤트가 이 시간 안에 오면 같은 타격 (초)'],
-    'pair.note': ['Un evento della 6.6-fastc e uno della 6.6-dir3cf arrivati a meno di questo tempo l\'uno dall\'altro sono lo stesso colpo e stanno sulla stessa riga; un evento senza compagno ha la sua riga («solo …»). Gli eventi in muto o ignorati per il tempo di rispetto non entrano nel confronto. Di partenza 2 s; resta memorizzato in questo browser.',
-      'An event of 6.6-fastc and one of 6.6-dir3cf arriving less than this apart are the same strike and share a row; an event without a partner has its own row (“only …”). Muted events and those ignored by the hold-off time are left out. 2 s by default; remembered in this browser.',
-      '6.6-fastc 이벤트와 6.6-dir3cf 이벤트가 이 시간보다 가깝게 도착하면 같은 타격으로 한 행에 표시됩니다. 짝이 없는 이벤트는 자기 행을 가집니다 («… 만»). 음소거되었거나 유지 시간으로 무시된 이벤트는 제외됩니다. 기본 2초, 이 브라우저에 저장됩니다.'],
+    'pair.note': ['Un evento della 6.6-fastc e uno della 6.6-dir3cf arrivati a meno di questo tempo l\'uno dall\'altro sono lo stesso colpo e stanno sulla stessa riga; un evento senza compagno ha la sua riga («solo …»). Gli eventi in muto o ignorati per il tempo di rispetto non entrano nel confronto; gli IMPACT deboli (sotto la soglia dei colpi forti) ci entrano, in grigio. Di partenza 2 s; resta memorizzato in questo browser.',
+      'An event of 6.6-fastc and one of 6.6-dir3cf arriving less than this apart are the same strike and share a row; an event without a partner has its own row (“only …”). Muted events and those ignored by the hold-off time are left out; weak IMPACT events (below the strong-strike threshold) are included, greyed. 2 s by default; remembered in this browser.',
+      '6.6-fastc 이벤트와 6.6-dir3cf 이벤트가 이 시간보다 가깝게 도착하면 같은 타격으로 한 행에 표시됩니다. 짝이 없는 이벤트는 자기 행을 가집니다 («… 만»). 음소거되었거나 유지 시간으로 무시된 이벤트는 제외됩니다. 약한 IMPACT(강한 타격 임계값 미만)는 회색으로 포함됩니다. 기본 2초, 이 브라우저에 저장됩니다.'],
     'cmp.title': ['Confronto colpo per colpo', 'Strike by strike', '타격별 비교'],
     'cmp.h': ['#|ora|{0}|{1}|esito|zona ({1})', '#|time|{0}|{1}|result|location ({1})', '#|시간|{0}|{1}|결과|위치 ({1})'],
     'cmp.same': ['= stessa classe', '= same class', '= 같은 클래스'],
@@ -1525,17 +1553,17 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
     'cmp.save': ['Scarica confronto CSV ({0})', 'Download comparison CSV ({0})', '비교 CSV 다운로드 ({0})'],
     'cmp.none': ['Nessun colpo da scaricare', 'No strikes to download', '다운로드할 타격이 없습니다'],
     'log.clear_ask': ['Svuotare gli elenchi degli eventi e dei colpi (i due CSV)?', 'Clear the lists of events and strikes (the two CSV files)?', '이벤트와 타격 목록(두 CSV)을 비울까요?'],
-    'log.note': ['«Scarica CSV»: ogni evento delle due schede, con ora, firmware, probabilità, numero del colpo e, per la 6.6-dir3cf, la zona; anche quelli in muto o ignorati per il tempo di rispetto, segnati. «Scarica confronto CSV»: una riga per colpo con la classe data da ogni scheda, l\'esito, il ritardo fra le due e la zona con tutti i punteggi. Tutti e due dall\'apertura della pagina (o dall\'ultimo «Svuota elenco»).',
-      '“Download CSV”: every event of the two boards, with time, firmware, probability, strike number and, for 6.6-dir3cf, the location; muted ones and those ignored by the hold-off time too, marked. “Download comparison CSV”: one row per strike with the class given by each board, the result, the delay between the two and the location with all scores. Both since the page was opened (or since the last “Clear list”).',
-      '“CSV 다운로드”: 두 보드의 모든 이벤트 (시간, 펌웨어, 확률, 타격 번호, 6.6-dir3cf는 위치 포함; 음소거되었거나 유지 시간으로 무시된 이벤트도 표시). “비교 CSV 다운로드”: 타격마다 한 행, 각 보드의 클래스, 결과, 두 보드 사이의 지연, 모든 점수가 포함된 위치. 둘 다 페이지를 연 이후(또는 마지막 “목록 비우기” 이후).'],
+    'log.note': ['«Scarica CSV»: ogni evento delle due schede, con ora, firmware, probabilità, numero del colpo e, per la 6.6-dir3cf, la zona; anche quelli in muto, ignorati per il tempo di rispetto o deboli (sotto la soglia dei colpi forti), segnati. «Scarica confronto CSV»: una riga per colpo con la classe data da ogni scheda, l\'esito, il ritardo fra le due e la zona con tutti i punteggi. Tutti e due dall\'apertura della pagina (o dall\'ultimo «Svuota elenco»).',
+      '“Download CSV”: every event of the two boards, with time, firmware, probability, strike number and, for 6.6-dir3cf, the location; muted ones, those ignored by the hold-off time and weak ones (below the strong-strike threshold) too, marked. “Download comparison CSV”: one row per strike with the class given by each board, the result, the delay between the two and the location with all scores. Both since the page was opened (or since the last “Clear list”).',
+      '“CSV 다운로드”: 두 보드의 모든 이벤트 (시간, 펌웨어, 확률, 타격 번호, 6.6-dir3cf는 위치 포함; 음소거되었거나 유지 시간으로 무시되었거나 약한(강한 타격 임계값 미만) 이벤트도 표시). “비교 CSV 다운로드”: 타격마다 한 행, 각 보드의 클래스, 결과, 두 보드 사이의 지연, 모든 점수가 포함된 위치. 둘 다 페이지를 연 이후(또는 마지막 “목록 비우기” 이후).'],
     'thg.dir': ['Zona del colpo (solo 6.6-dir3cf)', 'Strike location (6.6-dir3cf only)', '타격 위치 (6.6-dir3cf 전용)'],
     'thp.impact_min': ['IMPACT: punteggio minimo per dare la zona', 'IMPACT: minimum score to give the location', 'IMPACT: 위치를 주는 최소 점수'],
     'thp.scratch_min': ['SCRATCH: punteggio minimo per dare la zona', 'SCRATCH: minimum score to give the location', 'SCRATCH: 위치를 주는 최소 점수'],
     'thp.dir_car': ['Auto per la zona: 0 = BMW, 1 = Kia', 'Car for the location: 0 = BMW, 1 = Kia', '위치용 차량: 0 = BMW, 1 = Kia'],
     'thp.dir_mode': ['Dettaglio: 0 = 4 zone, 1 = anche 12 pannelli', 'Detail: 0 = 4 areas, 1 = also 12 panels', '상세: 0 = 4개 구역, 1 = 12개 패널도'],
-    help: ['Due schede IC6A sulla stessa auto: a sinistra la 6.6-fastc della demo Ferrari del 4 dicembre, a destra la 6.6-dir3cf, che oltre alla classe dà la zona dell\'auto colpita. Tocca il nome della scheda per sceglierla, tienilo premuto per scollegarla. Se nel riquadro c\'è una scheda con un altro firmware, la riga di stato lo dice in arancione.\nOgni evento va nel box della sua classe: CONTACT, IMPACT, PERSON, SCRATCH, SUSPICIOUS. NONE non è mai un evento.\nZONA (solo 6.6-dir3cf, solo IMPACT e SCRATCH): sotto i box del riquadro di destra, l\'auto vista dall\'alto con la zona dell\'ultimo colpo (bordo spesso = zona scelta, sottile = seconda) e i punteggi; in fondo le risposte dei soli accelerometro e microfoni. Ingranaggio → Zona del colpo: 4 zone (di partenza) o 12 pannelli, guida a destra. Auto BMW o Kia: parametro dir_car nelle soglie della scheda.\nCONFRONTO: la tabella in basso mette sulla stessa riga i due eventi dello stesso colpo (arrivati entro 2 s, ingranaggio) e dice se le due schede danno la stessa classe; «solo …» = l\'ha visto una scheda sola.\nTieni premuto il nome del riquadro per ignorare gli eventi (muto). TEMPO DI RISPETTO (ingranaggio, di partenza 1 s): un evento che arriva prima di questo tempo dall\'ultimo evento contato della stessa scheda viene ignorato (resta nel CSV con la nota «ignorato»).\nSOGLIE E PARAMETRI (ingranaggio → Soglie delle schede): scegli il riquadro, «Leggi dalla scheda», cambia i valori, «Invia alla scheda». Per tutte e due sono già pronti «Davide · recall» e «Davide · quiet». Le modifiche restano finché la scheda è alimentata.\nCSV (ingranaggio): uno con ogni evento, uno con una riga per colpo.\nSe una scheda resta muta per 30 s con il collegamento aperto, la pagina chiude e riapre il collegamento da sola. Ogni scheda accetta un numero limitato di collegamenti Bluetooth: chiudi le altre app collegate alla stessa scheda. Con il canale MQTT la zona non arriva (solo Bluetooth).',
-      'Two IC6A boards on the same car: on the left 6.6-fastc of the Ferrari demo of 4 December, on the right 6.6-dir3cf, which besides the class gives the area of the car that was struck. Tap the board name to choose it, long-press it to disconnect. If a panel holds a board with another firmware, the status line says so in orange.\nEach event goes to the box of its class: CONTACT, IMPACT, PERSON, SCRATCH, SUSPICIOUS. NONE is never an event.\nLOCATION (6.6-dir3cf only, IMPACT and SCRATCH only): under the boxes of the right panel, the car seen from above with the area of the last strike (thick outline = chosen area, thin = second) and the scores; at the bottom the answers of the accelerometer alone and of the microphones alone. Gear → Strike location: 4 areas (default) or 12 panels, right-hand drive. BMW or Kia: parameter dir_car in the board thresholds.\nCOMPARISON: the table at the bottom puts the two events of the same strike on one row (arrived within 2 s, gear) and says whether the two boards give the same class; “only …” = seen by one board only.\nHold the panel name to ignore events (mute). HOLD-OFF TIME (gear, 1 s by default): an event arriving sooner than this after the last counted event of the same board is ignored (kept in the CSV with the note «ignorato»).\nTHRESHOLDS AND PARAMETERS (gear → Board thresholds): choose the panel, “Read from board”, change the values, “Send to board”. For both boards «Davide · recall» and «Davide · quiet» are ready. Changes last while the board is powered.\nCSV (gear): one with every event, one with a row per strike.\nIf a board stays silent for 30 s with the link open, the page closes and reopens the link by itself. Each board accepts a limited number of Bluetooth connections: close other apps connected to the same board. With the MQTT channel the location does not arrive (Bluetooth only).',
-      '같은 차량에 IC6A 보드 2개: 왼쪽은 12월 4일 Ferrari 데모의 6.6-fastc, 오른쪽은 클래스와 함께 차량의 타격 구역을 알려주는 6.6-dir3cf입니다. 보드 이름을 눌러 선택하고, 길게 눌러 연결을 끊습니다. 패널에 다른 펌웨어의 보드가 있으면 상태 줄에 주황색으로 표시됩니다.\n각 이벤트는 해당 클래스 상자에 들어갑니다: CONTACT, IMPACT, PERSON, SCRATCH, SUSPICIOUS. NONE은 이벤트가 아닙니다.\n위치 (6.6-dir3cf 전용, IMPACT와 SCRATCH만): 오른쪽 패널의 상자 아래에 위에서 본 차량과 마지막 타격의 구역(굵은 테두리 = 선택된 구역, 얇은 테두리 = 두 번째), 점수가 표시됩니다. 아래에는 가속도계만, 마이크만의 답이 있습니다. 설정 → 타격 위치: 4개 구역(기본) 또는 12개 패널, 우핸들. BMW 또는 Kia: 보드 임계값의 dir_car 파라미터.\n비교: 아래 표는 같은 타격의 두 이벤트(2초 이내 도착, 설정)를 한 행에 놓고 두 보드가 같은 클래스를 주는지 보여 줍니다. «… 만» = 한 보드만 감지.\n패널 이름을 길게 누르면 이벤트를 무시합니다 (음소거). 유지 시간 (설정, 기본 1초): 같은 보드에서 마지막으로 센 이벤트 후 이 시간보다 빨리 온 이벤트는 무시됩니다.\n임계값과 파라미터 (설정 → 보드 임계값): 패널을 고르고 “보드에서 읽기”, 값을 바꾼 뒤 “보드로 보내기”. 두 보드 모두 «Davide · recall»과 «Davide · quiet»가 준비되어 있습니다. 변경 사항은 보드 전원이 켜져 있는 동안 유지됩니다.\nCSV (설정): 모든 이벤트 하나, 타격마다 한 행인 것 하나.\n보드가 연결된 채 30초 동안 응답이 없으면 페이지가 연결을 닫았다가 다시 엽니다. 각 보드는 제한된 수의 블루투스 연결만 허용합니다. MQTT 채널에서는 위치가 오지 않습니다 (블루투스 전용).']
+    help: ['Due schede IC6A sulla stessa auto: a sinistra la 6.6-fastc della demo Ferrari del 4 dicembre, a destra la 6.6-dir3cf, che oltre alla classe dà la zona dell\'auto colpita. Tocca il nome della scheda per sceglierla, tienilo premuto per scollegarla. Se nel riquadro c\'è una scheda con un altro firmware, la riga di stato lo dice in arancione.\nOgni evento va nel box della sua classe: CONTACT, IMPACT, PERSON, SCRATCH, SUSPICIOUS. NONE non è mai un evento.\nZONA (solo 6.6-dir3cf, solo IMPACT e SCRATCH): sotto i box del riquadro di destra, l\'auto vista dall\'alto con la zona dell\'ultimo colpo (bordo spesso = zona scelta, sottile = seconda) e i punteggi; in fondo le risposte dei soli accelerometro e microfoni. Ingranaggio → Zona del colpo: 4 zone (di partenza) o 12 pannelli, guida a destra. Auto BMW o Kia: parametro dir_car nelle soglie della scheda.\nCONFRONTO: la tabella in basso mette sulla stessa riga i due eventi dello stesso colpo (arrivati entro 2 s, ingranaggio) e dice se le due schede danno la stessa classe; «solo …» = l\'ha visto una scheda sola.\nSOLO COLPI FORTI (ingranaggio): una o più soglie sugli IMPACT della 6.6-dir3cf, sul picco dell\'accelerometro (consigliato 50 mg) o sull\'RMS dei microfoni; un IMPACT più debole non si conta e non si mostra (resta nel CSV, segnato «debole»).\nTieni premuto il nome del riquadro per ignorare gli eventi (muto). TEMPO DI RISPETTO (ingranaggio, di partenza 1 s): un evento che arriva prima di questo tempo dall\'ultimo evento contato della stessa scheda viene ignorato (resta nel CSV con la nota «ignorato»).\nSOGLIE E PARAMETRI (ingranaggio → Soglie delle schede): scegli il riquadro, «Leggi dalla scheda», cambia i valori, «Invia alla scheda». Per tutte e due sono già pronti «Davide · recall» e «Davide · quiet». Le modifiche restano finché la scheda è alimentata.\nCSV (ingranaggio): uno con ogni evento, uno con una riga per colpo.\nSe una scheda resta muta per 30 s con il collegamento aperto, la pagina chiude e riapre il collegamento da sola. Ogni scheda accetta un numero limitato di collegamenti Bluetooth: chiudi le altre app collegate alla stessa scheda. Con il canale MQTT la zona non arriva (solo Bluetooth).',
+      'Two IC6A boards on the same car: on the left 6.6-fastc of the Ferrari demo of 4 December, on the right 6.6-dir3cf, which besides the class gives the area of the car that was struck. Tap the board name to choose it, long-press it to disconnect. If a panel holds a board with another firmware, the status line says so in orange.\nEach event goes to the box of its class: CONTACT, IMPACT, PERSON, SCRATCH, SUSPICIOUS. NONE is never an event.\nLOCATION (6.6-dir3cf only, IMPACT and SCRATCH only): under the boxes of the right panel, the car seen from above with the area of the last strike (thick outline = chosen area, thin = second) and the scores; at the bottom the answers of the accelerometer alone and of the microphones alone. Gear → Strike location: 4 areas (default) or 12 panels, right-hand drive. BMW or Kia: parameter dir_car in the board thresholds.\nCOMPARISON: the table at the bottom puts the two events of the same strike on one row (arrived within 2 s, gear) and says whether the two boards give the same class; “only …” = seen by one board only.\nSTRONG STRIKES ONLY (gear): one or more thresholds on the 6.6-dir3cf IMPACT events, on the accelerometer peak (50 mg suggested) or on the microphone RMS; a weaker IMPACT is not counted or shown (it stays in the CSV, marked «debole»).\nHold the panel name to ignore events (mute). HOLD-OFF TIME (gear, 1 s by default): an event arriving sooner than this after the last counted event of the same board is ignored (kept in the CSV with the note «ignorato»).\nTHRESHOLDS AND PARAMETERS (gear → Board thresholds): choose the panel, “Read from board”, change the values, “Send to board”. For both boards «Davide · recall» and «Davide · quiet» are ready. Changes last while the board is powered.\nCSV (gear): one with every event, one with a row per strike.\nIf a board stays silent for 30 s with the link open, the page closes and reopens the link by itself. Each board accepts a limited number of Bluetooth connections: close other apps connected to the same board. With the MQTT channel the location does not arrive (Bluetooth only).',
+      '같은 차량에 IC6A 보드 2개: 왼쪽은 12월 4일 Ferrari 데모의 6.6-fastc, 오른쪽은 클래스와 함께 차량의 타격 구역을 알려주는 6.6-dir3cf입니다. 보드 이름을 눌러 선택하고, 길게 눌러 연결을 끊습니다. 패널에 다른 펌웨어의 보드가 있으면 상태 줄에 주황색으로 표시됩니다.\n각 이벤트는 해당 클래스 상자에 들어갑니다: CONTACT, IMPACT, PERSON, SCRATCH, SUSPICIOUS. NONE은 이벤트가 아닙니다.\n위치 (6.6-dir3cf 전용, IMPACT와 SCRATCH만): 오른쪽 패널의 상자 아래에 위에서 본 차량과 마지막 타격의 구역(굵은 테두리 = 선택된 구역, 얇은 테두리 = 두 번째), 점수가 표시됩니다. 아래에는 가속도계만, 마이크만의 답이 있습니다. 설정 → 타격 위치: 4개 구역(기본) 또는 12개 패널, 우핸들. BMW 또는 Kia: 보드 임계값의 dir_car 파라미터.\n비교: 아래 표는 같은 타격의 두 이벤트(2초 이내 도착, 설정)를 한 행에 놓고 두 보드가 같은 클래스를 주는지 보여 줍니다. «… 만» = 한 보드만 감지.\n강한 타격만 (설정): 6.6-dir3cf의 IMPACT에 가속도계 피크(권장 50 mg) 또는 마이크 RMS 임계값을 하나 이상 설정합니다. 더 약한 IMPACT는 세지도 표시하지도 않습니다 (CSV에는 «debole» 표시로 남음).\n패널 이름을 길게 누르면 이벤트를 무시합니다 (음소거). 유지 시간 (설정, 기본 1초): 같은 보드에서 마지막으로 센 이벤트 후 이 시간보다 빨리 온 이벤트는 무시됩니다.\n임계값과 파라미터 (설정 → 보드 임계값): 패널을 고르고 “보드에서 읽기”, 값을 바꾼 뒤 “보드로 보내기”. 두 보드 모두 «Davide · recall»과 «Davide · quiet»가 준비되어 있습니다. 변경 사항은 보드 전원이 켜져 있는 동안 유지됩니다.\nCSV (설정): 모든 이벤트 하나, 타격마다 한 행인 것 하나.\n보드가 연결된 채 30초 동안 응답이 없으면 페이지가 연결을 닫았다가 다시 엽니다. 각 보드는 제한된 수의 블루투스 연결만 허용합니다. MQTT 채널에서는 위치가 오지 않습니다 (블루투스 전용).']
   };
   Object.keys(ZT).forEach(function (k) { D[k] = ZT[k]; });
 
@@ -1588,8 +1616,9 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
     card.classList.add('hasz');   // riquadro con la zona: piu' alto sul telefono
     box.innerHTML = ZSVG;
     s.zone = { box: box, svg: box.firstChild, g4: box.querySelector('#zg4'), g12: box.querySelector('#zg12'),
-      cls: el('div', 'zcls'), name: el('div', 'zname', '—'), bars: el('div', ''), oth: el('div', 'zoth') };
-    txt.appendChild(s.zone.cls); txt.appendChild(s.zone.name); txt.appendChild(s.zone.bars); txt.appendChild(s.zone.oth);
+      cls: el('div', 'zcls'), name: el('div', 'zname', '—'), bars: el('div', ''), oth: el('div', 'zoth'), flt: el('div', 'zflt') };
+    s.zone.flt.hidden = true;
+    txt.appendChild(s.zone.cls); txt.appendChild(s.zone.name); txt.appendChild(s.zone.bars); txt.appendChild(s.zone.oth); txt.appendChild(s.zone.flt);
     box.appendChild(txt);
     card.appendChild(box);
   }
@@ -1603,6 +1632,7 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
   function zoneRender(s, flash) {
     var Z = s.zone;
     if (!Z) return;
+    strongInfo(s);
     var z = s.zlast, m = zmain(z), a = m >= 0 ? z.a[m] : null, o = a ? zorder(a) : [];
     var pn = z && z.pn && z.pn[m >= 0 ? m : 2] && zmax(z.pn[m >= 0 ? m : 2]) > 0 ? z.pn[m >= 0 ? m : 2] : null;
     var panels = zdet === 'panels' && !!pn, k, i;
@@ -1655,6 +1685,8 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
     if (s.i !== DIR_SLOT || p.length < 21 || (p[2] !== 'IMPACT' && p[2] !== 'SCRATCH')) return;
     var z = { t: p[1], cls: p[2], p: parseFloat(p[3]), car: p[4], mg: parseFloat(p[5]), at: Date.now(), pn: null, it: null,
       a: [6, 11, 16].map(function (k) { return { zone: ZONES.indexOf(p[k]) >= 0 ? p[k] : '', p: [1, 2, 3, 4].map(function (j) { return parseFloat(p[k + j]) || 0; }) }; }) };
+    strongMeasure(s, { kind: 'dir', cls: z.cls, pmax: z.p, mg: z.mg, accOk: !!z.a[0].zone });   // soglia dei colpi forti
+    if (!z.a[0].zone) z.mg = NaN;   // finestra dell'accelerometro mancante: la scheda scrive 0 mg, che non e' una misura
     zoneExpire(s);
     for (var i = 0; i < s.zpend.length; i++) {
       if (s.zpend[i].cls === z.cls && Math.abs(s.zpend[i].pe - z.p) <= LABEL_DP) { zoneApply(s, s.zpend.splice(i, 1)[0], z); return; }
@@ -1735,7 +1767,8 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
     else {
       var c = CLASSES.filter(function (x) { return x.key === e.cls; })[0], sq = el('span', 'sq');
       sq.style.background = c ? c.color : '#8aaac8';
-      td.appendChild(sq); td.appendChild(document.createTextNode(e.cls + '  ' + e.p));
+      td.appendChild(sq); td.appendChild(document.createTextNode(e.cls + '  ' + e.p + (e.weak ? '  · ' + T('cmp.weak') : '')));
+      if (e.weak) { td.className = 'wk'; td.title = e.weak; }
     }
     tr.appendChild(td);
   }
@@ -1750,9 +1783,10 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
     head.textContent = ''; body.textContent = '';
     T('cmp.h', [CHIPS[0], CHIPS[1]]).split('|').forEach(function (h) { head.appendChild(el('th', '', h)); });
     var list = strikes.filter(function (st) { return st.n > cmpFrom; }), c = { same: 0, diff: 0, only0: 0, only1: 0 };
-    list.forEach(function (st) { c[stOutcome(st)]++; });
+    var nw = 0;
+    list.forEach(function (st) { c[stOutcome(st)]++; if (st.e[DIR_SLOT] && st.e[DIR_SLOT].weak) nw++; });
     document.getElementById('cmpTitle').textContent = T('cmp.title');
-    document.getElementById('cmpStat').textContent = list.length ? T('cmp.stat', [list.length, c.same, c.diff, CHIPS[0], c.only0, CHIPS[1], c.only1]) : '';
+    document.getElementById('cmpStat').textContent = list.length ? T('cmp.stat', [list.length, c.same, c.diff, CHIPS[0], c.only0, CHIPS[1], c.only1]) + (nw ? T('cmp.wstat', [nw]) : '') : '';
     var em = document.getElementById('cmpEmpty');
     em.textContent = list.length ? '' : T('cmp.empty', [pairS]);
     em.hidden = !!list.length;
@@ -1774,7 +1808,7 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
       'zona', 'p_zona', 'seconda_zona', 'sensori_zona', 'zona_acc', 'p_zona_acc', 'zona_mic', 'p_zona_mic', 'zona_tutti', 'p_zona_tutti',
       'pannello', 'p_pannello', 'secondo_pannello', 'auto', 'picco_mg']
       .concat(['tutti', 'acc', 'mic'].reduce(function (r, m) { return r.concat(AR.map(function (n) { return m + '_p_' + n; })); }, []))
-      .concat(PCSV.map(function (n) { return 'tutti_pannello_' + n; }));
+      .concat(PCSV.map(function (n) { return 'tutti_pannello_' + n; })).concat([F[1] + '_debole']);
     var OUT = { same: 'stessa_classe', diff: 'classe_diversa', only0: 'solo_' + F[0], only1: 'solo_' + F[1] };
     var rows = [head].concat(strikes.map(function (st) {
       var e0 = st.e[0], e1 = st.e[1], z = st.zone, m = zmain(z), a = m >= 0 ? z.a[m] : null, o = a ? zorder(a) : [];
@@ -1786,7 +1820,8 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
         .concat(zz(0), zz(1), zz(2))
         .concat([po.length ? PCSV[po[0]] : '', po.length ? pn[po[0]].toFixed(3) : '', po.length > 1 ? PCSV[po[1]] : '', z ? z.car : '', z && isFinite(z.mg) ? String(Math.round(z.mg)) : ''])
         .concat([2, 0, 1].reduce(function (r, x) { return r.concat(z ? z.a[x].p.map(function (v) { return v.toFixed(3); }) : ['', '', '', '']); }, []))
-        .concat(pa ? pa.map(function (v) { return v.toFixed(3); }) : PCSV.map(function () { return ''; }));
+        .concat(pa ? pa.map(function (v) { return v.toFixed(3); }) : PCSV.map(function () { return ''; }))
+        .concat([e1 && e1.weak ? e1.weak : '']);
     }));
     var blob = new Blob(['\ufeff' + rows.map(function (r) { return r.map(csvCell).join(','); }).join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' });
     var d = new Date(), lk = document.createElement('a');
@@ -1796,9 +1831,12 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
     setTimeout(function () { URL.revokeObjectURL(lk.href); lk.remove(); }, 2000);
   }
   // 12 pannelli: la scheda li manda solo con dir_mode=1
-  function dirModeSync(s, gen) {
-    if (gen !== s.gen || !s.connected || !s.rx || zdet !== 'panels' || s.parAt || s.parSending) return;
-    sendLine(s, 'P:dir_mode=1\n').catch(function () { /* niente: si riprova al prossimo collegamento */ });
+  function dirModeSync(s, gen) {   // 12 pannelli: P:dir_mode=1; soglie sui microfoni: FEAT:1 (riga F66), FEAT:0 quando non servono piu'
+    if (gen !== s.gen || !s.connected || !s.rx || s.parAt || s.parSending) return;
+    var seq = Promise.resolve(), want = fMicOn();
+    if (zdet === 'panels') seq = seq.then(function () { return sendLine(s, 'P:dir_mode=1\n'); });
+    if (want || s.featOn) seq = seq.then(function () { return sendLine(s, want ? 'FEAT:1\n' : 'FEAT:0\n'); }).then(function () { s.featOn = want; });
+    seq.catch(function () { /* niente: si riprova al prossimo collegamento */ });
   }
   function zoneLang() {
     var map = { zTitle: 'z.title', zAreasLbl: 'z.areas', zPanelsLbl: 'z.panels', zRhdLbl: 'z.rhd', zNote: 'z.note',
@@ -1811,6 +1849,7 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
       q('zhL').textContent = T(rhd ? 'zone.pas' : 'zone.drv'); q('zhR').textContent = T(rhd ? 'zone.drv' : 'zone.pas');
       zoneRender(s, false);
     });
+    strongLang();
     cmpRender();
   }
   function zoneInit() {
@@ -1833,6 +1872,7 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
     document.getElementById('pairMinus').addEventListener('click', function () { pairSet(pairS - 0.1); });
     document.getElementById('pairPlus').addEventListener('click', function () { pairSet(pairS + 0.1); });
     document.getElementById('cmpSave').addEventListener('click', cmpSaveCsv);
+    strongInit();
   }
   // scheda muta per 30 s a collegamento aperto (blocco dell'invio Bluetooth visto il 19/12): si chiude e riapre il collegamento
   function silentCheck(s) {
@@ -1840,6 +1880,167 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
     s.restarts++; s.lastRx = Date.now();
     try { s.dev.gatt.disconnect(); } catch (e) { /* niente */ }
     render(s);
+  }
+
+  // ------------------------------------------------------------------ 30/12/2026 sera: solo colpi forti (IMPACT della 6.6-dir3cf)
+  // Misure di forza che la 6.6-dir3cf manda sul canale testo:
+  //   - riga DIR (sempre, dopo IMPACT e SCRATCH): campo 6 = picco dell'accelerazione dinamica nella finestra, in mg
+  //     (0 se la finestra dell'accelerometro manca: zona ACC = NA);
+  //   - riga F66 (solo se la pagina manda FEAT:1): F66,<t>,<classe>,<classe_rf>,<p_event>,<p_max>,<72 float32 in base64>;
+  //     feature 0 = air_log_rms, 14 = vib_log_rms (log10 rispetto al fondo scala; x 20 = dBFS).
+  // Con almeno una soglia accesa l'IMPACT della 6.6-dir3cf aspetta le sue misure (abbinate per classe e p, come la zona),
+  // al massimo STRONG_WAIT_MS. Sotto anche una sola soglia accesa e' «debole»: non conta, non accende il box, non sposta la
+  // zona, non tocca il tempo di rispetto; resta nel CSV (nota «debole») e, in grigio, nella tabella del confronto.
+  // Misura che non arriva = forza non nota: l'IMPACT si mostra. La 6.6-fastc Ferrari non manda misure di forza.
+  var F_MG_MAX = 300, F_DB_OFF = -60, F_DB_MAX = -10, F_MG_SUGG = 50, STRONG_WAIT_MS = 1500;
+  function fmgClamp(v) { v = Math.round((parseFloat(v) || 0) / 5) * 5; return Math.max(0, Math.min(F_MG_MAX, v)); }
+  function fdbClamp(v) { v = Math.round(parseFloat(v)); return isFinite(v) ? Math.max(F_DB_OFF, Math.min(F_DB_MAX, v)) : F_DB_OFF; }
+  var fMg = fmgClamp(saved.f_mg), fAir = fdbClamp(saved.f_air), fVib = fdbClamp(saved.f_vib);
+  var FT = {
+    'f.title': ['Solo colpi forti (IMPACT della 6.6-dir3cf)', 'Strong strikes only (6.6-dir3cf IMPACT)', '강한 타격만 (6.6-dir3cf IMPACT)'],
+    'f.mg': ['Picco dell\'accelerometro almeno', 'Accelerometer peak at least', '가속도계 피크 최소'],
+    'f.air': ['RMS del microfono AIR almeno', 'AIR microphone RMS at least', 'AIR 마이크 RMS 최소'],
+    'f.vib': ['RMS del microfono VIB almeno', 'VIB microphone RMS at least', 'VIB 마이크 RMS 최소'],
+    'f.off': ['spento', 'off', '끔'],
+    'f.sugg': ['Valore consigliato (picco 50 mg)', 'Suggested value (50 mg peak)', '권장 값 (피크 50 mg)'],
+    'f.alloff': ['Spegni tutte', 'Turn all off', '모두 끄기'],
+    'f.note': ['Vale solo per gli IMPACT della 6.6-dir3cf: la 6.6-fastc Ferrari non manda nessuna misura di forza. Con una soglia accesa l\'IMPACT aspetta la sua misura (di solito una frazione di secondo, al massimo 1,5 s) e si mostra solo se supera tutte le soglie accese. Un IMPACT debole non accende il box, non conta e non sposta la zona: resta nel CSV con la nota «debole» e, in grigio, nella tabella del confronto. Se la misura non arriva (finestra dell\'accelerometro mancante, scheda che non manda la riga F66) l\'IMPACT si mostra. Le soglie sui microfoni chiedono alla scheda la riga F66 (FEAT:1: una riga di circa 430 caratteri per ogni evento). Restano memorizzate in questo browser.',
+      'Applies only to 6.6-dir3cf IMPACT events: the 6.6-fastc Ferrari sends no strength measure. With a threshold on, the IMPACT waits for its measure (usually a fraction of a second, at most 1.5 s) and is shown only if it passes every active threshold. A weak IMPACT does not light the box, is not counted and does not move the location: it stays in the CSV with the note «debole» (weak) and, greyed, in the comparison table. If the measure does not arrive (accelerometer window missing, board not sending the F66 line) the IMPACT is shown. The microphone thresholds ask the board for the F66 line (FEAT:1: one line of about 430 characters per event). Stored in this browser.',
+      '6.6-dir3cf의 IMPACT에만 적용됩니다. 6.6-fastc Ferrari는 강도 값을 보내지 않습니다. 임계값이 켜져 있으면 IMPACT는 강도 값을 기다리고(보통 1초 미만, 최대 1.5초) 켜진 모든 임계값을 넘을 때만 표시됩니다. 약한 IMPACT는 박스를 켜지 않고, 세지 않으며, 위치도 바꾸지 않습니다. CSV에는 «debole»(약함) 표시로 남고 비교 표에는 회색으로 나옵니다. 값이 오지 않으면(가속도계 구간 없음, 보드가 F66 줄을 보내지 않음) IMPACT를 표시합니다. 마이크 임계값은 보드에 F66 줄을 요청합니다(FEAT:1: 이벤트마다 약 430자 한 줄). 이 브라우저에 저장됩니다.'],
+    'f.data': ['Dalle acquisizioni del corpus (BMW e Kia, colpi a mano e in gabbia): il picco dell\'accelerometro è la misura che separa meglio i colpi forti. Mediana del picco: IMPACT 160 mg sulla BMW e 128 mg sulla Kia, CONTACT 15 e 11 mg. Con 50 mg restano il 92 % degli IMPACT BMW e l\'83 % dei Kia, e dei CONTACT passerebbero l\'11 % sulla BMW e lo 0,2 % sulla Kia; la zona giusta sulla Kia sale dal 61 al 70 %. Con 100 mg restano il 75 % degli IMPACT BMW e il 64 % dei Kia. I microfoni separano meno, perché partono da un fondo di circa −44 dBFS: con VIB ≥ −40 dBFS restano l\'85 % degli IMPACT BMW, ma passa anche il 48 % dei CONTACT BMW. I valori dipendono dall\'auto e da dove è montata la scheda.',
+      'From the corpus recordings (BMW and Kia, hand and cage strikes): the accelerometer peak is the measure that best separates strong strikes. Median peak: IMPACT 160 mg on the BMW and 128 mg on the Kia, CONTACT 15 and 11 mg. With 50 mg, 92 % of BMW IMPACTs and 83 % of Kia ones remain, while 11 % of BMW CONTACTs and 0.2 % of Kia ones would pass; the correct location on the Kia rises from 61 to 70 %. With 100 mg, 75 % of BMW IMPACTs and 64 % of Kia ones remain. The microphones separate less, because they start from a floor of about −44 dBFS: with VIB ≥ −40 dBFS 85 % of BMW IMPACTs remain, but 48 % of BMW CONTACTs pass too. The values depend on the car and on where the board is mounted.',
+      '코퍼스 녹음(BMW와 Kia, 손 타격과 케이지 타격) 기준: 가속도계 피크가 강한 타격을 가장 잘 구분합니다. 피크 중앙값: IMPACT는 BMW 160 mg, Kia 128 mg, CONTACT는 15 mg와 11 mg. 50 mg이면 BMW IMPACT의 92 %, Kia의 83 %가 남고, CONTACT는 BMW 11 %, Kia 0.2 %만 통과합니다. Kia의 정확한 위치 비율은 61 %에서 70 %로 올라갑니다. 100 mg이면 BMW IMPACT의 75 %, Kia의 64 %가 남습니다. 마이크는 약 −44 dBFS의 바닥 잡음에서 시작하므로 구분력이 낮습니다. VIB ≥ −40 dBFS이면 BMW IMPACT의 85 %가 남지만 BMW CONTACT의 48 %도 통과합니다. 값은 차량과 보드 장착 위치에 따라 다릅니다.'],
+    'f.info': ['Solo colpi forti {0} · nascosti {1}', 'Strong strikes only {0} · hidden {1}', '강한 타격만 {0} · 숨김 {1}'],
+    'f.last': [' (ultimo {0})', ' (last {0})', ' (마지막 {0})'],
+    'cmp.weak': ['debole', 'weak', '약함'],
+    'cmp.wstat': [' · IMPACT deboli (non mostrati) {0}', ' · weak IMPACT (not shown) {0}', ' · 약한 IMPACT (표시 안 됨) {0}']
+  };
+  Object.keys(FT).forEach(function (k) { D[k] = FT[k]; });
+
+  function fMicOn() { return fAir > F_DB_OFF || fVib > F_DB_OFF; }
+  function strongOn() { return fMg > 0 || fMicOn(); }
+  function kImpact() { for (var k = 0; k < CLASSES.length; k++) if (CLASSES[k].wire === 'IMPACT' && !CLASSES[k].dmg) return k; return -1; }
+  function strongDesc() {
+    var d = [];
+    if (fMg > 0) d.push('≥ ' + fMg + ' mg');
+    if (fAir > F_DB_OFF) d.push('AIR ≥ ' + fAir + ' dBFS');
+    if (fVib > F_DB_OFF) d.push('VIB ≥ ' + fVib + ' dBFS');
+    return d.join(' · ');
+  }
+  // dall'evento E,<n>,IMPACT,<p> della 6.6-dir3cf: true = l'evento aspetta le sue misure di forza
+  function strongHold(s, ev) {
+    if (s.i !== DIR_SLOT || ev.p[2] !== 'IMPACT' || !strongOn()) return false;
+    var it = { ev: ev, pe: parseFloat(ev.p[3]), at: Date.now(), dir: null, f: null };
+    strongExpire(s);
+    for (var i = 0; i < s.sq.length; i++) {
+      var m = s.sq[i];
+      if (!it[m.kind] && Math.abs(m.pmax - it.pe) <= LABEL_DP) { it[m.kind] = m; s.sq.splice(i--, 1); }
+    }
+    s.spend.push(it);
+    strongCheck(s, it);
+    return true;
+  }
+  // misura arrivata (m.kind = 'dir' | 'f'): si abbina all'IMPACT in attesa, o aspetta il suo evento qualche secondo
+  function strongMeasure(s, m) {
+    if (s.i !== DIR_SLOT || m.cls !== 'IMPACT') return;
+    m.at = Date.now();
+    for (var i = 0; i < s.spend.length; i++) {
+      var it = s.spend[i];
+      if (!it[m.kind] && Math.abs(it.pe - m.pmax) <= LABEL_DP) { it[m.kind] = m; strongCheck(s, it); return; }
+    }
+    if (!strongOn()) return;
+    s.sq.push(m);
+    if (s.sq.length > 20) s.sq.shift();
+  }
+  function strongExpire(s) { var now = Date.now(); s.sq = s.sq.filter(function (m) { return now - m.at < 3000; }); }
+  function strongCheck(s, it) { if ((fMg > 0 && !it.dir) || (fMicOn() && !it.f)) return; strongResolve(s, it); }
+  function strongTimeouts(s) {   // dal timer: IMPACT ancora senza misure dopo STRONG_WAIT_MS
+    var now = Date.now();
+    while (s.spend.length && now - s.spend[0].at > STRONG_WAIT_MS) strongResolve(s, s.spend[0]);
+  }
+  function strongResolve(s, it) {
+    var i = s.spend.indexOf(it);
+    if (i < 0) return;
+    s.spend.splice(i, 1);
+    var ev = it.ev, why = [], miss = [];
+    ev.fm = { mg: it.dir && it.dir.accOk && it.dir.mg > 0 ? it.dir.mg : NaN, air: it.f ? it.f.air : NaN, vib: it.f ? it.f.vib : NaN };
+    if (fMg > 0) { if (!isFinite(ev.fm.mg)) miss.push('picco ACC'); else if (ev.fm.mg < fMg) why.push(Math.round(ev.fm.mg) + ' mg < ' + fMg + ' mg'); }
+    if (fAir > F_DB_OFF) { if (!isFinite(ev.fm.air)) miss.push('AIR'); else if (ev.fm.air < fAir) why.push('AIR ' + ev.fm.air.toFixed(1) + ' < ' + fAir + ' dBFS'); }
+    if (fVib > F_DB_OFF) { if (!isFinite(ev.fm.vib)) miss.push('VIB'); else if (ev.fm.vib < fVib) why.push('VIB ' + ev.fm.vib.toFixed(1) + ' < ' + fVib + ' dBFS'); }
+    if (why.length) { weakEvent(s, ev, why.join(', ')); return; }
+    ev.fnote = miss.length ? 'forza non nota (' + miss.join(', ') + ')' : '';
+    evGo(s, ev);
+  }
+  function weakEvent(s, ev, why) {
+    var k = kImpact(), row = logEvent(s, ev, 'debole, non mostrato: ' + why);
+    strongRow(row, ev);
+    var st = strikeAdd(s, ev, row, k);
+    st.e[s.i].weak = why;
+    s.weak++;
+    s.weakLast = isFinite(ev.fm.mg) ? Math.round(ev.fm.mg) + ' mg' : isFinite(ev.fm.vib) ? 'VIB ' + ev.fm.vib.toFixed(0) + ' dBFS' : why;
+    zoneWait(s, ev, row, true, st);   // la zona del colpo debole va solo nel CSV e nel confronto
+    if (k >= 0) routeArrived(s, k, ev, row, true);
+    strongInfo(s);
+    cmpRender();
+  }
+  function strongRow(row, ev) {   // CSV degli eventi: misure di forza (picco_mg lo riscrive anche la zona)
+    var f = ev.fm;
+    if (!f) return;
+    if (isFinite(f.mg) && !row[21]) row[21] = String(Math.round(f.mg));
+    row[22] = isFinite(f.air) ? f.air.toFixed(1) : '';
+    row[23] = isFinite(f.vib) ? f.vib.toFixed(1) : '';
+  }
+  // riga F66 della 6.6-dir3cf: RMS dei due microfoni dalle 72 feature dell'evento
+  function f66Line(s, line) {
+    var p = line.split(',');
+    if (s.i !== DIR_SLOT || p.length < 7) return;
+    var air, vib;
+    try {
+      var bin = atob(p[6]);
+      if (bin.length < 60) return;
+      var dv = new DataView(new ArrayBuffer(bin.length));
+      for (var i = 0; i < bin.length; i++) dv.setUint8(i, bin.charCodeAt(i));
+      air = 20 * dv.getFloat32(0, true); vib = 20 * dv.getFloat32(56, true);
+    } catch (e) { return; }
+    strongMeasure(s, { kind: 'f', cls: p[2], pmax: parseFloat(p[5]), air: air, vib: vib });
+  }
+  // riga nel riquadro della zona: soglie accese e IMPACT non mostrati
+  function strongInfo(s) {
+    var Z = s.zone;
+    if (!Z || !Z.flt) return;
+    Z.flt.hidden = !strongOn();
+    Z.flt.textContent = strongOn() ? T('f.info', [strongDesc(), s.weak]) + (s.weak && s.weakLast ? T('f.last', [s.weakLast]) : '') : '';
+  }
+  function strongLang() {
+    var map = { fTitle: 'f.title', fMgLbl: 'f.mg', fAirLbl: 'f.air', fVibLbl: 'f.vib', fSugg: 'f.sugg', fOff: 'f.alloff', fNote: 'f.note', fData: 'f.data' };
+    Object.keys(map).forEach(function (id) { var e = document.getElementById(id); if (e) e.textContent = T(map[id]); });
+    strongShow();
+  }
+  function strongShow() {
+    var set = function (id, v) { var e = document.getElementById(id); if (e) e.textContent = v; };
+    set('fMgV', fMg > 0 ? '≥ ' + fMg + ' mg' : T('f.off'));
+    set('fAirV', fAir > F_DB_OFF ? '≥ ' + fAir + ' dBFS' : T('f.off'));
+    set('fVibV', fVib > F_DB_OFF ? '≥ ' + fVib + ' dBFS' : T('f.off'));
+    slots.forEach(strongInfo);
+  }
+  function strongInit() {
+    var im = document.getElementById('fMg'), ia = document.getElementById('fAir'), iv = document.getElementById('fVib');
+    im.value = String(fMg); ia.value = String(fAir); iv.value = String(fVib);
+    var micWas = fMicOn();
+    function apply(done) {
+      fMg = fmgClamp(im.value); fAir = fdbClamp(ia.value); fVib = fdbClamp(iv.value);
+      strongShow();
+      if (!done) return;
+      save();
+      if (fMicOn() !== micWas) { micWas = fMicOn(); slots.forEach(function (s) { if (s.i === DIR_SLOT) dirModeSync(s, s.gen); }); }
+    }
+    [im, ia, iv].forEach(function (e) {
+      e.addEventListener('input', function () { apply(false); });
+      e.addEventListener('change', function () { apply(true); });
+    });
+    document.getElementById('fSugg').addEventListener('click', function () { im.value = String(F_MG_SUGG); apply(true); });
+    document.getElementById('fOff').addEventListener('click', function () { im.value = '0'; ia.value = String(F_DB_OFF); iv.value = String(F_DB_OFF); apply(true); });
+    strongLang();
   }
 
   // ------------------------------------------------------------------ varie
@@ -2297,7 +2498,7 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
     sel.addEventListener('change', function () { lang = +sel.value; save(); applyLang(); });
     document.getElementById('reset').addEventListener('click', function () {
       if (!confirm(T('reset.ask'))) return;
-      slots.forEach(function (s) { clearCounts(s); s.zlast = null; zoneRender(s, false); render(s); });
+      slots.forEach(function (s) { clearCounts(s); s.zlast = null; s.weak = 0; s.weakLast = ''; zoneRender(s, false); render(s); });
       cmpFrom = strikeN; cmpRender();   // 30/12: la tabella riparte, il CSV del confronto tiene tutto
     });
     // ingranaggio: schermata delle impostazioni; il tasto Indietro del telefono la chiude
@@ -2368,6 +2569,7 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;gap:6px;
         if (s.muteHeld && Date.now() - s.muteSent >= MUTE_SEND_MS) muteSend(s, true);
         if (s.muteHeld || s.muteTail) { if (!s.muteHeld && Date.now() > s.muteTail) s.muteTail = 0; render(s); }
         silentCheck(s);
+        strongTimeouts(s);
         if (s.calAt) calTick(s);
         else if (s.tiles.some(function (x) { return x.on; })) render(s);
       });
